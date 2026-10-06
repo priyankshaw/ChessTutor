@@ -1,0 +1,6 @@
+.agents/
+__pycache__/
+*.py[cod]
+*.log
+/frontend_capture.png
+/scratch/*.png

@@ -1,0 +1,6 @@
+[Event "ChessTutor AI review regression"]
+[White "You"]
+[Black "Stockfish"]
+[Result "0-1"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 dxc4 5. e3 Be7 6. Bxc4 c5 7. O-O cxd4 8. exd4 a6 9. Bf4 Bb4 10. Qb3 Bxc3 11. bxc3 Nc6 12. Rab1 Na5 13. Qb4 Nxc4 14. Qxc4 Nd5 15. Be5 b5 16. Qb3 f6 17. Bg3 Nb6 18. Rfe1 Qd5 19. Qc2 O-O 20. Rec1 Nc4 21. a4 Na3 22. Qb3 Nxb1 23. Qxb1 Bd7 24. axb5 Bxb5 25. h3 Rfd8 26. Re1 Rdc8 27. Qc2 Be8 28. Nd2 Rd8 29. Qb3 Qxb3 30. Nxb3 Bf7 31. Nc5 Rdc8 32. Nxe6 Rxc3 33. Nc7 Rf8 34. Nxa6 Rd3 35. Re4 Rd1+ 36. Kh2 Rd8 37. Nc5 h5 38. Nb3 h4 39. Bf4 Bd5 40. Re2 Ra8 41. Rd2 Rf1 42. Be3 Rb8 43. Nc5 Rbb1 44. g3 Rxf2+ 45. Bxf2 Rh1# 0-1

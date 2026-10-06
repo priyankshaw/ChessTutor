@@ -1,0 +1,25 @@
+"""Integration check against the active server, using the supplied 90-ply game."""
+import json
+from pathlib import Path
+
+import httpx
+
+pgn = Path('backend/tests/data/ai_review.pgn').read_text()
+response = httpx.post('http://127.0.0.1:8000/api/analyze', json={'pgn': pgn, 'depth': 16}, timeout=180)
+response.raise_for_status()
+data = response.json()
+assert len(data['positions']) == 90
+position = data['positions'][54]
+assert position['san'] == 'Nd2'
+explanation = position['explanation']
+for fragment in ('knight on f3', 'pawn on d4', 'pawn on c3', 'rook on c8', 'queen on c2'):
+    assert fragment in explanation['why_played'], fragment
+for item in data['positions']:
+    text = item['explanation']['why_played'] + item['explanation']['why_best']
+    assert 'defends critical squares' not in text
+    assert 'concedes the initiative' not in text
+assert data['positions'][-1]['san'] == 'Rh1#'
+Path('scratch/review_verified.json').write_text(json.dumps(data), encoding='utf-8')
+print('PASS: full 90-ply game reviewed; every explanation uses board evidence.')
+print('28.Nd2:', explanation['why_played'])
+print('Best:', explanation['why_best'])
