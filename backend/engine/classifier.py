@@ -85,6 +85,37 @@ CLASSIFICATION_INFO = {
     },
 }
 
+def loses_moved_piece(board_before: chess.Board, board_after: chess.Board, played_move: chess.Move) -> bool:
+    """Legal immediate captures, accounting for material already taken and recaptures.
+
+    An attack is not a material loss: checks, pins, and equal exchanges matter.
+    This is a local material-risk check, not a substitute for engine evaluation.
+    """
+    values = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900}
+    moved = board_after.piece_at(played_move.to_square)
+    if not moved or moved.piece_type not in values or moved.piece_type == chess.PAWN:
+        return False
+    captured_square = played_move.to_square
+    if board_before.is_en_passant(played_move):
+        captured_square += -8 if board_before.turn else 8
+    captured = board_before.piece_at(captured_square) if board_before.is_capture(played_move) else None
+    gained = values.get(captured.piece_type, 0) if captured else 0
+    if played_move.promotion:
+        gained += values[played_move.promotion] - values[chess.PAWN]
+    for reply in board_after.legal_moves:
+        if reply.to_square != played_move.to_square or not board_after.is_capture(reply):
+            continue
+        attacker = board_after.piece_at(reply.from_square)
+        following = board_after.copy()
+        following.push(reply)
+        recoverable = values.get(attacker.piece_type, 0) if any(
+            move.to_square == reply.to_square and following.is_capture(move)
+            for move in following.legal_moves
+        ) else 0
+        if values[moved.piece_type] - gained - recoverable > 60:
+            return True
+    return False
+
 def classify_move(
     board_before: chess.Board,
     board_after: chess.Board,
@@ -258,17 +289,7 @@ def classify_move(
             best_had_forced_mate = True
 
     # Check if player actively hung their own piece on this move
-    played_hung_own_piece = False
-    p_from = board_before.piece_at(played_move.from_square)
-    p_to_sq = played_move.to_square
-    if p_from:
-        val_map = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900}
-        moved_val = val_map.get(p_from.piece_type, 100)
-        if moved_val >= 300 and board_after.is_attacked_by(not board_before.turn, p_to_sq):
-            enemy_attacks = list(board_after.attackers(not board_before.turn, p_to_sq))
-            friendly_defs = list(board_after.attackers(board_before.turn, p_to_sq))
-            if not friendly_defs or len(enemy_attacks) > len(friendly_defs):
-                played_hung_own_piece = True
+    played_hung_own_piece = loses_moved_piece(board_before, board_after, played_move)
 
     # 8. STRICT MISS (✕)
     # Chess.com Definition: Missed tactical win, missed capture of hanging piece, missed mate,
@@ -297,8 +318,8 @@ def classify_move(
         }
 
     # 9. BLUNDER (??)
-    # Active catastrophic mistake: hanging a piece, allowing forced mate, or severe evaluation throw
-    if not is_completely_lost and (win_loss >= 20.0 or cp_loss >= 250 or played_hung_own_piece or (best_win_pct >= 68.0 and played_win_pct <= 42.0)):
+    # Severity must follow evaluation loss, never an attack-count heuristic alone.
+    if not is_completely_lost and (win_loss >= 20.0 or cp_loss >= 250 or (best_win_pct >= 68.0 and played_win_pct <= 42.0)):
         return {
             "classification": MoveClassification.BLUNDER,
             **CLASSIFICATION_INFO[MoveClassification.BLUNDER],

@@ -1,0 +1,18 @@
+# Exclude local credentials, dependencies, and generated output.
+.git
+.agents
+.codex
+.venv
+venv
+frontend
+scratch
+docs
+**/__pycache__
+**/*.py[cod]
+**/*.log
+**/.env
+**/.env.*
+backend/tests
+
+# The Linux image installs its own Stockfish package.
+backend/bin/*.exe

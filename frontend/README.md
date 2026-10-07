@@ -1,16 +1,42 @@
-# React + Vite
+# ChessTutor frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React interface for **ChessTutor**, created and maintained by **Priyank Shaw**.
 
-Currently, two official plugins are available:
+The frontend contains the review board, move coach, game imports, computer-play interface, opening explorer, and local preferences. It uses React 19, Vite 8, Tailwind CSS 4, chess.js, and Lucide icons.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Setup
 
-## React Compiler
+Use Node.js 22.12 or later. From this directory:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```powershell
+npm ci
+npm run dev
+```
 
-## Expanding the Oxlint configuration
+Start the FastAPI backend on port 8000 in a separate terminal. Visit **http://localhost:5173**. Vite proxies `/api` and `/pieces` to `http://127.0.0.1:8000`.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the development server with live updates. |
+| `npm run build` | Create the production bundle in `dist/`. |
+| `npm run preview` | Preview the production bundle; configure an API URL when the backend is hosted separately. |
+| `npm run lint` | Check application source and test scripts with Oxlint. |
+| `node tests/explanation_words.mjs` | Verify notation expansion and White/Black wording. |
+
+## API configuration
+
+Copy [.env.example](.env.example) to `.env` and set `VITE_API_BASE_URL` when using a separately hosted backend. Leave it empty for the Vite development proxy or when FastAPI serves the built frontend.
+
+Vite embeds this value when building the bundle. Rebuild after changing it. Environment files are ignored by Git; the example remains versioned.
+
+## Source layout
+
+- `src/components/`: board, coaching, review, imports, settings, and play controls.
+- `src/hooks/`: responsive board sizing and workspace navigation.
+- `src/utils/`: notation, PGN export, pieces, sound, and material helpers.
+- `tests/`: browser verification and notation tests.
+- `public/`: icons and chess-piece assets copied into the production bundle.
+
+Browser tests require Google Chrome and, for several suites, real analysis fixtures prepared through the running backend. See [Testing](../docs/TESTING.md), [the project README](../README.md), and [Deployment](../DEPLOYMENT.md).

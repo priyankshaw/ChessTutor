@@ -38,8 +38,12 @@ try {
   await move('e2', 'e4');
   await status('Stockfish is thinking');
   await move('d7', 'd5');
+  await page.click('[aria-label="Go back"]');
+  await page.waitForSelector('.welcome-panel');
+  await page.waitForFunction(() => document.querySelector('[data-testid="ai-status"]')?.textContent.includes('Your move'));
+  await page.click('[aria-label="Go forward"]');
   await status('Your move');
-  assert.equal(await moveCount(), 2, 'One human move, one real Stockfish reply');
+  assert.equal(await moveCount(), 2, 'Pending Stockfish reply survives Back/Forward without losing the game');
   await click('Undo turn');
   assert.equal(await moveCount(), 0);
   await page.select('select[aria-label="Play as"]', 'black');
@@ -110,7 +114,7 @@ try {
   const exported = JSON.parse((await reviewRequest).postData()).pgn;
   assert.match(exported, /gxh8=N/);
   assert.match(exported, /\[Result "0-1"\]/);
-  await page.waitForFunction(() => !document.querySelector('[data-testid="ai-play"]'));
+  await page.waitForFunction(() => document.querySelector('.ai-workspace')?.hidden);
   assert.deepEqual(errors, []);
   console.log('PASS: live replies, five levels, Black opening, maximum rank, illegal moves, undo/restart races, retry, underpromotion, PGN review.');
 } finally {

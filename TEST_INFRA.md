@@ -1,5 +1,7 @@
 # ChessTutor Testing Infrastructure & Quality Assurance Specification
 
+> Historical calibration specification. See [the current testing guide](docs/TESTING.md) for the supported regression and browser verification workflow.
+
 ## 1. Testing Philosophy & Core Principles
 
 ChessTutor employs an **opaque-box, requirement-driven testing methodology** designed to achieve mathematical and behavioral parity with Chess.com Game Review across all rating tiers (from 350 beginner to 3500+ Super Grandmaster).

@@ -1,5 +1,7 @@
 # TEST_READY — E2E Testing Infrastructure & Benchmark Suite
 
+> Historical report from September 30, 2026. The results below describe that testing session and do not certify the current build. See [the current testing guide](docs/TESTING.md) for verification commands.
+
 **Status**: READY & VERIFIED  
 **Date**: 2026-09-30  
 **Author**: `test_writer_e2e` (E2E Testing Infrastructure Specialist)  

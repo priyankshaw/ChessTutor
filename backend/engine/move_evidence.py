@@ -148,6 +148,120 @@ def move_facts(before, move, include_controls=True):
     return facts
 
 
+def short_piece(board, square):
+    piece = board.piece_at(square)
+    return f"{chess.piece_name(piece.piece_type)} on {chess.square_name(square)}" if piece else chess.square_name(square)
+
+
+def major_fork_targets(board, square):
+    """A knight's legal attacks on at least two enemy queens or rooks."""
+    piece = board.piece_at(square)
+    if not piece or piece.piece_type != chess.KNIGHT:
+        return []
+    targets = [target for target in attacks(board, square)
+               if board.piece_at(target) and board.piece_at(target).color != piece.color
+               and board.piece_at(target).piece_type in (chess.QUEEN, chess.ROOK)]
+    return sorted(targets, key=lambda target: (-board.piece_at(target).piece_type, target)) if len(targets) >= 2 else []
+
+
+def concise_effect(before, move, reply_info=None):
+    """Pick one useful consequence, rather than narrating every changed attack."""
+    after = before.copy()
+    after.push(move)
+    mover = before.piece_at(move.from_square)
+    name = chess.piece_name(mover.piece_type)
+    destination = chess.square_name(move.to_square)
+    if after.is_checkmate():
+        return "Delivers checkmate."
+    if after.is_stalemate():
+        return "Leaves no legal reply: stalemate."
+    reply = None
+    if reply_info:
+        try:
+            reply = chess.Move.from_uci(reply_info.get('move_uci', ''))
+            if reply not in after.legal_moves:
+                reply = None
+        except ValueError:
+            pass
+    if reply and after.gives_check(reply):
+        following = after.copy()
+        following.push(reply)
+        if following.is_checkmate():
+            return f"Allows {after.san(reply)}: checkmate."
+    for change in defense_changes(before, after, mover.color):
+        if not change['lost'] or not change['attackers']:
+            continue
+        target = change['square']
+        if reply and reply.to_square == target and after.is_capture(reply):
+            guard = chess.piece_name(before.piece_at(next(iter(sorted(change['lost'])))).piece_type)
+            return f"Removes the {guard}'s defence of {chess.square_name(target)}; {after.san(reply)} captures that {chess.piece_name(after.piece_at(target).piece_type)}."
+    if move.promotion:
+        action = (f"Captures the {short_piece(before, move.to_square)} and promotes" if before.is_capture(move)
+                  else 'Promotes')
+        return f"{action} to a {chess.piece_name(move.promotion)}{' on ' + destination if not before.is_capture(move) else ''}{', with check' if after.is_check() else ''}."
+    if before.is_castling(move):
+        rook_to = chess.square(5 if destination[0] == 'g' else 3, chess.square_rank(move.to_square))
+        return f"Castles { 'kingside' if destination[0] == 'g' else 'queenside'} and brings the rook to {chess.square_name(rook_to)}."
+    if before.is_capture(move):
+        captured = move.to_square + (-8 if mover.color else 8) if before.is_en_passant(move) else move.to_square
+        fork = major_fork_targets(after, move.to_square)
+        if fork:
+            return f"Takes the {short_piece(before, captured)} and forks the {short_piece(after, fork[0])} and {short_piece(after, fork[1])}{', with check' if after.is_check() else ''}."
+        return f"Takes the {short_piece(before, captured)}{' en passant' if before.is_en_passant(move) else ''}{', with check' if after.is_check() else ''}."
+    if after.is_check():
+        targets = sorted((square for square, piece in after.piece_map().items()
+                          if piece.color != mover.color and piece.piece_type in (chess.QUEEN, chess.ROOK)),
+                         key=lambda square: -after.piece_at(square).piece_type)
+        for target in targets:
+            for origin in sorted(guards(after, mover.color, target)):
+                slider = after.piece_at(origin)
+                if slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
+                    continue
+                if before.piece_at(origin) == slider and target not in attacks(before, origin):
+                    return f"Checks the king, letting your {short_piece(after, origin)} attack the {short_piece(after, target)}."
+    if after.is_check() and reply and after.is_capture(reply) and reply.to_square == move.to_square:
+        return f"Checks the king on {chess.square_name(after.king(after.turn))}."
+    # A capture of the moved piece is worth mentioning, without assuming it loses material.
+    if reply and after.is_capture(reply) and reply.to_square == move.to_square:
+        return f"{after.san(reply)} can capture this {name} on {destination}."
+    targets = [sq for sq in attacks(after, move.to_square)
+               if after.piece_at(sq) and after.piece_at(sq).color != mover.color
+               and after.piece_at(sq).piece_type != chess.KING]
+    targets.sort(key=lambda sq: (-after.piece_at(sq).piece_type, sq))
+    home_rank = 0 if mover.color else 7
+    developing = mover.piece_type in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(move.from_square) == home_rank
+    if targets:
+        target = targets[0]
+        if developing and after.piece_at(target).piece_type == chess.PAWN:
+            return f"Develops the {name} and pressures {chess.square_name(target)}{', with check' if after.is_check() else ''}."
+        if len(targets) > 1 and all(after.piece_at(sq).piece_type >= chess.ROOK for sq in targets[:2]):
+            return f"Attacks the {short_piece(after, targets[0])} and {short_piece(after, targets[1])}."
+        return f"Attacks the {short_piece(after, target)}{', with check' if after.is_check() else ''}."
+    if after.is_check():
+        return f"Checks the king on {chess.square_name(after.king(after.turn))}."
+    for change in defense_changes(before, after, mover.color):
+        if change['gained'] and change['attackers']:
+            return f"Adds a defender to the attacked {short_piece(after, change['square'])}."
+    central = [sq for sq in (chess.D4, chess.E4, chess.D5, chess.E5)
+               if sq in attacks(after, move.to_square) - attacks(before, move.from_square)]
+    if developing:
+        if mover.piece_type == chess.BISHOP and chess.square_file(move.from_square) == 5 and before.has_kingside_castling_rights(mover.color):
+            return f"Develops the bishop, clearing {chess.square_name(move.from_square)} for castling."
+        return f"Develops the {name}" + (f" to control {joined(chess.square_name(sq) for sq in central[:2])}." if central else f" to {destination}.")
+    if mover.piece_type == chess.PAWN and move.to_square in (chess.D4, chess.E4, chess.D5, chess.E5):
+        return f"Claims central space on {destination}."
+    if mover.piece_type == chess.PAWN:
+        controls = sorted(attacks(after, move.to_square) - attacks(before, move.from_square))
+        if controls:
+            return f"Controls {joined(chess.square_name(sq) for sq in controls[:2])}."
+    if mover.piece_type == chess.ROOK:
+        file_mask = chess.BB_FILES[chess.square_file(move.to_square)]
+        if not (after.pieces_mask(chess.PAWN, mover.color) & file_mask):
+            openness = 'half-open' if after.pieces_mask(chess.PAWN, not mover.color) & file_mask else 'open'
+            return f"Places the rook on the {openness} {destination[0]}-file."
+    return f"Repositions the {name} to {destination}" + (f", controlling {joined(chess.square_name(sq) for sq in central[:2])}." if central else ".")
+
+
 def explain_line(board, move_info, limit=4):
     """Replay the actual legal PV, giving each move's concrete consequence."""
     if not move_info:
@@ -162,12 +276,7 @@ def explain_line(board, move_info, limit=4):
             if move not in current.legal_moves:
                 break
             label = f"{current.fullmove_number}{'.' if current.turn else '...'}{current.san(move)}"
-            facts = move_facts(current, move)
-            # Keep a variation readable: motion plus its most direct effect.
-            preferred = next((fact for fact in facts[1:] if fact['kind'] in ('capture', 'check', 'promotion', 'attack')), None)
-            if preferred is None and len(facts) > 1:
-                preferred = facts[1]
-            text = facts[0]['text'] + (f" {preferred['text']}" if preferred else '')
+            text = concise_effect(current, move)
             steps.append({"move": label, "san": current.san(move), "text": text, "uci": move.uci()})
             current.push(move)
         except (ValueError, TypeError):
@@ -202,12 +311,20 @@ def concrete_explanation(before, move, best_info, reply_info):
                     best.append({"kind": "comparison", "text": text, "squares": [chess.square_name(change['square'])]})
     played_steps = explain_line(after, reply_info)
     best_steps = explain_line(before, best_info)
-    why_played = ' '.join(fact['text'] for fact in played)
-    if played_steps:
-        why_played += f" The engine's reply is {played_steps[0]['move']}: {played_steps[0]['text']}"
-    why_best = ' '.join(fact['text'] for fact in best) if best else 'No legal engine recommendation is available for this position.'
+    why_played = concise_effect(before, move, reply_info)
+    why_best = concise_effect(before, best_move) if best_move else 'No engine recommendation available.'
     if best_move and move != best_move:
-        why_best += " This is the engine's preferred continuation, not a guarantee that every reply is forced."
-    impact = next((fact['text'] for fact in played if fact['kind'] in ('lost_defense', 'attack', 'capture', 'check')), played[0]['text'])
+        # Prioritise the difference that avoids the played move's problem.
+        for change in defense_changes(before, after, before.turn):
+            if not change['attackers'] or not change['lost'] or best_after.piece_at(change['square']) != after.piece_at(change['square']):
+                continue
+            retained = change['lost'] & guards(best_after, before.turn, change['square'])
+            if retained:
+                guard = chess.piece_name(best_after.piece_at(min(retained)).piece_type)
+                why_best = f"Keeps the {guard} defending {chess.square_name(change['square'])}"
+                queen_defense = next((fact for fact in best if fact['kind'] == 'new_defense' and best_after.piece_at(chess.parse_square(fact['squares'][0])).piece_type == chess.QUEEN), None)
+                why_best += f" and backs the queen on {queen_defense['squares'][0]}." if queen_defense else "."
+                break
+    impact = why_played
     return {"why_played": why_played, "why_best": why_best, "what_it_prevents_or_creates": impact,
             "played_facts": played, "best_facts": best, "best_steps": best_steps, "refutation_steps": played_steps}

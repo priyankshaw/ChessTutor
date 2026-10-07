@@ -8,6 +8,7 @@ export default function useResponsiveBoard(preferredSize, reservedWidth = 0) {
   useEffect(() => {
     if (!container) return;
     const update = () => {
+      if (!container.clientWidth) return; // Keep the last size while a saved workspace is hidden.
       const availableWidth = Math.max(1, container.clientWidth - reservedWidth);
       const availableHeight = window.innerWidth >= 1024
         ? Math.max(260, window.innerHeight - 230)

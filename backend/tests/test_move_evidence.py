@@ -20,18 +20,20 @@ class MoveEvidenceTests(unittest.TestCase):
 
     def test_nd2_names_lost_guard_and_queen_shield(self):
         result = concrete_explanation(self.board, self.board.parse_san('Nd2'), self.best, self.reply)
-        text = result['why_played']
-        for phrase in ('knight on f3', 'pawn on d4', 'queen on d5', 'pawn on c3', 'rook on c8', 'queen on c2', 'Qxd4'):
+        text = ' '.join(fact['text'] for fact in result['played_facts'])
+        for phrase in ('knight on f3', 'pawn on d4', 'queen on d5', 'pawn on c3', 'rook on c8', 'queen on c2'):
             self.assertIn(phrase, text)
         self.assertIn('moving this guard off that line exposes the queen', text)
         self.assertNotIn('loses your queen', text)
-        self.assertIn('28...Qxd4', text)
+        self.assertEqual(result['why_played'], "Removes the knight's defence of d4; Qxd4 captures that pawn.")
+        self.assertLessEqual(len(result['why_played'].split()), 20)
 
     def test_rc1_defends_queen_not_pawn_through_blocker(self):
         result = concrete_explanation(self.board, self.board.parse_san('Nd2'), self.best, self.reply)
-        text = result['why_best']
+        text = ' '.join(fact['text'] for fact in result['best_facts'])
         self.assertIn("rook on c1 now defends White's queen on c2", text)
         self.assertIn("knight on f3 defending White's pawn on d4", text)
+        self.assertEqual(result['why_best'], 'Keeps the knight defending d4 and backs the queen on c2.')
         self.assertFalse(any(fact['kind'] == 'new_defense' and 'c3' in fact['squares'] for fact in result['best_facts']))
         step = next(step for step in result['best_steps'] if step['san'] == 'Ra1')
         self.assertIn('pawn on a6', step['text'])
@@ -52,6 +54,28 @@ class MoveEvidenceTests(unittest.TestCase):
         steps = explain_line(self.board, {'pv_san': ['Rc1', 'Qh1#', 'Ra1']})
         self.assertEqual(len(steps), 1)
         self.assertEqual(steps[0]['san'], 'Rc1')
+
+    def test_opening_development_omits_routine_defence_lists(self):
+        board = chess.Board()
+        board.push_san('d4')
+        board.push_san('d5')
+        board.push_san('c4')
+        board.push_san('e6')
+        result = concrete_explanation(board, board.parse_san('Nc3'), None, None)
+        self.assertEqual(result['why_played'], 'Develops the knight and pressures d5.')
+        self.assertNotIn('queen', result['why_played'])
+        self.assertNotIn('e2', result['why_played'])
+
+    def test_mate_and_check_take_priority(self):
+        board = chess.Board()
+        for san in ['f3', 'e5', 'g4']:
+            board.push_san(san)
+        self.assertEqual(concrete_explanation(board, board.parse_san('Qh4#'), None, None)['why_played'], 'Delivers checkmate.')
+        board = chess.Board()
+        for san in ['f3', 'e5']:
+            board.push_san(san)
+        result = concrete_explanation(board, board.parse_san('g4'), None, {'move_uci': 'd8h4'})
+        self.assertEqual(result['why_played'], 'Allows Qh4#: checkmate.')
 
     def test_absolute_pin_does_not_count_as_usable_guard(self):
         board = chess.Board('k3r3/8/8/8/8/8/1P2R3/4K3 w - - 0 1')

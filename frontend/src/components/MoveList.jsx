@@ -14,10 +14,16 @@ export default function MoveList({
   onTogglePlay
 }) {
   const activeRef = useRef(null);
+  const listRef = useRef(null);
 
   useEffect(() => {
-    if (activeRef.current) {
-      activeRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (activeRef.current && listRef.current) {
+      const list = listRef.current;
+      const row = activeRef.current.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      const offset = row.top < viewport.top ? row.top - viewport.top - 6
+        : row.bottom > viewport.bottom ? row.bottom - viewport.bottom + 6 : 0;
+      if (offset) list.scrollBy({ top: offset, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }
   }, [currentIndex]);
 
@@ -44,9 +50,9 @@ export default function MoveList({
   });
 
   return (
-    <div className="flex flex-col bg-[#262421] rounded-2xl border border-[#3d3a34] overflow-hidden shadow-lg h-[310px] shrink-0">
+    <div data-testid="move-list" className="flex flex-col bg-[#262421] rounded-2xl border border-[#3d3a34] overflow-hidden shadow-lg h-[310px] shrink-0">
       {/* Move list title */}
-      <div className="flex items-center justify-between px-4 py-3 bg-[#1e1d1a] border-b border-[#3d3a34]">
+      <div className="shrink-0 flex items-center justify-between px-4 py-3 bg-[#1e1d1a] border-b border-[#3d3a34]">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">
             Moves & Review ({positions.length} plies)
@@ -60,7 +66,7 @@ export default function MoveList({
       </div>
 
       {/* Scrollable list */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5 text-xs font-medium">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5 text-xs font-medium">
         {moveRows.map((row) => (
           <div key={row.id || row.moveNumber} className="grid grid-cols-12 gap-1 items-center px-1.5 py-1 rounded hover:bg-black/20">
             {/* Move Number */}
@@ -138,10 +144,10 @@ export default function MoveList({
       </div>
 
       {/* Step Navigation Controls */}
-      <div className="flex items-center justify-center gap-2 p-3 bg-[#1e1d1a] border-t border-[#3d3a34]">
+      <div data-testid="move-controls" className="shrink-0 flex items-center justify-center gap-2 p-3 bg-[#1e1d1a] border-t border-[#3d3a34]">
         <button
           onClick={() => onFirst ? onFirst() : onSelectIndex(0)}
-          disabled={!isVariationActive && currentIndex <= 0}
+          disabled={!isVariationActive && currentIndex < 0}
           className="p-2 rounded hover:bg-[#312e2b] disabled:opacity-30 disabled:hover:bg-transparent text-gray-300 transition-colors"
           title="First Move (Up Arrow)"
         >

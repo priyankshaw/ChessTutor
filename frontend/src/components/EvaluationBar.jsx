@@ -92,7 +92,7 @@ export default function EvaluationBar({ evalData, flipped = false, height = 560,
   return (
     <div
       data-testid="evaluation-bar"
-      style={{ height: `${height}px` }}
+      style={{ height: typeof height === 'number' ? `${height}px` : height }}
       className="relative flex flex-col items-center w-8 bg-[#21201d] rounded-xl overflow-hidden shadow-2xl border-2 border-[#3d3a34] select-none shrink-0"
     >
       {/* Top Black portion */}

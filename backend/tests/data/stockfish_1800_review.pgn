@@ -1,0 +1,17 @@
+[Event "ChessTutor vs Stockfish"]
+[Site "ChessTutor"]
+[Date "????.??.??"]
+[Round "?"]
+[White "You"]
+[Black "Stockfish 1800"]
+[Result "0-1"]
+[BlackElo "1800"]
+
+1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. Nf3 O-O 5. e4 a5 6. a4 Na6 7. Bf4 Nb4 8. Bd3 Nh5
+9. Be3 Nf6 10. e5 Nxd3+ 11. Qxd3 Ne8 12. O-O Ra6 13. c5 c6 14. Qd2 d5 15. Bh6 f6
+16. Bxg7 Nxg7 17. Rfe1 Bg4 18. Qf4 Bxf3 19. Qxf3 fxe5 20. Qd3 e4 21. Qd2 Ra8
+22. Qg5 Qc7 23. f3 Rf5 24. Qd2 exf3 25. gxf3 e5 26. Rf1 Qe7 27. Rae1 Raf8
+28. Ne2 exd4 29. Qxd4 Qg5+ 30. Ng3 h5 31. Kh1 Rf4 32. Qe5 Qxe5 33. Rxe5 Rxa4
+34. Re7 Rc4 35. Rxb7 h4 36. Ne2 Rxc5 37. Ra7 Rf7 38. Ra6 Ne6 39. Kg2 Rb7
+40. Rb1 Nc7 41. Rc1 Nxa6 42. Rxc5 Nxc5 43. Nc1 h3+ 44. Kxh3 Rxb2 45. Kg4 a4
+46. Kg5 Rg2+ 47. Kf6 Rc2 48. Nd3 Nxd3 0-1

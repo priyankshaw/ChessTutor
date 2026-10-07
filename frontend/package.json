@@ -1,12 +1,14 @@
 {
   "name": "frontend",
   "private": true,
+  "description": "ChessTutor's chess analysis and learning interface",
+  "author": "Priyank Shaw",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint",
+    "lint": "oxlint src tests",
     "preview": "vite preview"
   },
   "dependencies": {

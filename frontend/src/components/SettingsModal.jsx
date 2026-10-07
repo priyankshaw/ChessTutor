@@ -61,6 +61,27 @@ export default function SettingsModal({
             </div>
           </div>
 
+          {/* Explanation Mode */}
+          <label className="flex items-center justify-between gap-4 pt-2 border-t border-[#3d3a34] cursor-pointer">
+            <div>
+              <div className="font-bold">Complete explanation</div>
+              <div className="text-[10px] text-gray-400 mt-1">Connect moves to their purpose, threats, and named pieces. Uncheck for short summaries.</div>
+            </div>
+            <input type="checkbox" aria-label="Complete explanation" checked={!!settings.completeExplanation}
+              onChange={(e) => handleChange('completeExplanation', e.target.checked)}
+              className="w-4 h-4 shrink-0 accent-[#81b64c] cursor-pointer" />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 pt-2 border-t border-[#3d3a34] cursor-pointer">
+            <div>
+              <div className="font-bold">Use piece names</div>
+              <div className="text-[10px] text-gray-400 mt-1">Read moves in words: “Knight to b4” or “King captures on b4”.</div>
+            </div>
+            <input type="checkbox" aria-label="Use piece names" checked={!!settings.usePieceNames}
+              onChange={(e) => handleChange('usePieceNames', e.target.checked)}
+              className="w-4 h-4 shrink-0 accent-[#81b64c] cursor-pointer" />
+          </label>
+
           {/* Sound Toggle */}
           <div className="flex items-center justify-between pt-2 border-t border-[#3d3a34]">
             <div className="flex items-center gap-2">

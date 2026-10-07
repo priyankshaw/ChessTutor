@@ -35,7 +35,7 @@ def _generate_legacy_explanation(
     best_uci = best_move_obj.get("move_uci", "") if best_move_obj else ""
     best_pv = best_move_obj.get("pv_san", []) if best_move_obj else []
 
-    opp_top_move = eval_after_obj.get("best_move", {}) if eval_after_obj else {}
+    opp_top_move = (eval_after_obj.get("best_move") or {}) if eval_after_obj else {}
     opp_refutation_san = opp_top_move.get("move_san", "")
     opp_refutation_uci = opp_top_move.get("move_uci", "")
     opp_pv = opp_top_move.get("pv_san", [])
@@ -307,21 +307,27 @@ def generate_heuristic_explanation(
     sacrifice_info: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     from .move_evidence import concrete_explanation
+    from .teaching import apply_teaching
+    from .purpose import add_complete_explanations
 
-    explanation = _generate_legacy_explanation(
-        board_before, board_after, played_move, best_move_obj, eval_after_obj,
-        classification, opening_info, sacrifice_info,
-    )
     reply = eval_after_obj.get('best_move') if eval_after_obj else None
-    explanation.update(concrete_explanation(board_before, played_move, best_move_obj, reply))
+    explanation = concrete_explanation(board_before, played_move, best_move_obj, reply)
+    explanation = apply_teaching(board_before, played_move, best_move_obj, reply, classification, explanation)
     # Keep classification separate from causal claims; facts and legal PVs above
     # provide the evidence rather than a canned assertion of a tactical loss.
-    if not board_after.is_checkmate() and classification not in (MoveClassification.BOOK, MoveClassification.FORCED):
+    if board_after.is_checkmate():
+        explanation['headline'] = f"Checkmate: {board_before.san(played_move)}."
+    else:
         best_san = best_move_obj.get('move_san', '') if best_move_obj else ''
         explanation['headline'] = f"{classification.capitalize()}: {board_before.san(played_move)}."
         if best_san and best_san != board_before.san(played_move):
             explanation['headline'] += f" Engine prefers {best_san}."
-    return explanation
+    teaching = explanation.get('teaching', {})
+    explanation['motif'] = teaching.get('theme') or 'Move consequence'
+    explanation['proverb'] = teaching.get('lesson', '')
+    explanation['proverb_title'] = 'Lesson' if explanation['proverb'] else ''
+    explanation['refutation_san'] = [step['san'] for step in explanation.get('refutation_steps', [])]
+    return add_complete_explanations(board_before, played_move, best_move_obj, reply, explanation)
 
 
 async def generate_enhanced_ai_explanation(
@@ -342,7 +348,8 @@ Engine Best Move: {best_san}
 Tactical breakdown: {heuristic.get('why_played', '')}
 Best move justification: {heuristic.get('why_best', '')}
 
-Write a 2-sentence coaching comment using only the verified facts above.
+Write one short coaching sentence (at most 20 words) using only the verified facts above.
+Focus on the main consequence. Omit routine piece movement and defence lists.
 Name the affected pieces and squares. Do not invent threats, call a defended piece
 lost, or claim a continuation is forced unless checkmate or forced moves are verified.
 If the move is sound, describe its specific effect rather than claiming it fails."""

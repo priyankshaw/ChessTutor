@@ -34,7 +34,7 @@ export default function PgnActions({ gameData, variation }) {
             {copied === 'game' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied === 'game' ? 'Copied!' : 'Copy PGN'}
           </button>
-          {variation && <button onClick={() => copy(true)} className="rounded-lg border border-[#454139] px-3 py-2 text-xs font-bold text-amber-200">
+          {variation && <button aria-label="Copy variation PGN" onClick={() => copy(true)} className="rounded-lg border border-[#454139] px-3 py-2 text-xs font-bold text-amber-200">
             {copied === 'variation' ? 'Copied!' : 'Copy variation PGN'}
           </button>}
         </div>

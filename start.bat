@@ -16,7 +16,11 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr ":8000" ^| findstr "LISTENING
 )
 
 :: Run launcher with automatic healthcheck & browser opener
-python run.py
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" run.py
+) else (
+    python run.py
+)
 
 if %ERRORLEVEL% neq 0 (
     echo.

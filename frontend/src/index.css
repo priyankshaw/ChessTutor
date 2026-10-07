@@ -58,6 +58,8 @@ body.theme-light {
 button, select, input, textarea { font-family: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
+button { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease; touch-action: manipulation; }
+button:active:not(:disabled) { filter: brightness(1.12); }
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid #a9d777;
   outline-offset: 4px;
@@ -87,8 +89,43 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   align-items: start;
   gap: clamp(24px, 3vw, 44px);
   max-width: 1480px;
-  padding: clamp(20px, 3vw, 36px) clamp(16px, 3vw, 44px) 40px;
+  padding: 20px clamp(16px, 3vw, 44px) 40px;
+  animation: workspace-enter 170ms ease-out;
 }
+.ai-workspace[hidden] { display: none; }
+.workspace-navigation {
+  width: 100%; max-width: 1480px; margin: 0 auto;
+  padding: 14px clamp(16px, 3vw, 44px) 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.workspace-history, .workspace-breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.workspace-history { padding: 3px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-subtle); }
+.workspace-history button { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 6px 10px; font-size: 11px; border-radius: 8px; color: var(--text-primary); }
+.workspace-history button:hover:not(:disabled) { background: rgba(129,182,76,.14); }
+.workspace-history button:disabled { opacity: .3; }
+.workspace-breadcrumb { font-size: 11px; color: var(--text-secondary); }
+.workspace-breadcrumb > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-breadcrumb button { padding: 8px; border-radius: 8px; }
+.workspace-breadcrumb button:hover { color: #a9d777; background: rgba(129,182,76,.1); }
+.coach-card { display: flex; flex-direction: column; height: 360px; min-height: 0; flex-shrink: 0; overflow: hidden; border: 1px solid var(--border-default); border-radius: 18px; background: var(--bg-surface); box-shadow: 0 12px 32px rgba(0,0,0,.1); }
+.coach-heading { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border-subtle); }
+.coach-badge { font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 7px; color: var(--coach-accent); background: color-mix(in srgb, var(--coach-accent) 10%, transparent); }
+.coach-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 34px; border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-secondary); }
+.coach-icon:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.coach-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding: 16px 18px; display: grid; align-content: start; gap: 14px; }
+.coach-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--text-secondary); }
+.coach-takeaway p { margin: 7px 0 0; font-size: 14px; line-height: 1.65; color: var(--text-primary); }
+.coach-recommendation { padding: 12px 14px; border-left: 3px solid #81b64c; border-radius: 3px 10px 10px 3px; background: rgba(129,182,76,.07); }
+.coach-recommendation .coach-caption { color: #a9d777; }
+.coach-details { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
+.coach-details summary { cursor: pointer; color: var(--text-secondary); font-size: 11px; font-weight: 600; padding: 4px 0; }
+.coach-details summary:hover { color: var(--text-primary); }
+.coach-line-move { padding: 5px 8px; border-radius: 7px; background: var(--bg-subtle); border: 1px solid var(--border-subtle); font: 11px ui-monospace, monospace; color: var(--text-primary); }
+.coach-link { display: inline-flex; align-items: center; gap: 6px; color: #a9d777; font-size: 12px; font-weight: 600; }
+.coach-practice { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 10px 12px; border: 1px solid #526a3b; border-radius: 10px; background: rgba(129,182,76,.12); color: #c1dfa4; font-size: 12px; font-weight: 700; }
+.coach-practice:hover { background: rgba(129,182,76,.22); }
+@media (max-width: 600px) { .coach-card { height: 400px; } }
+@keyframes workspace-enter { from { opacity: .4; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .board-column, .workspace-panel { width: 100%; min-width: 0; }
 .board-column { padding-top: 4px; }
 .welcome-panel {
@@ -187,6 +224,7 @@ body.theme-light .welcome-eyebrow { color: #547c32; }
 body.theme-light .workspace-card { background: rgba(255,255,255,.72); border-color: #d8dfcc; }
 body.theme-light .workspace-card:hover, body.theme-light .workspace-card-featured { background: #edf3e4; border-color: #afc78d; }
 body.theme-light .welcome-footer { border-color: #d8dfcc; color: #64784e; }
+body.theme-light .coach-recommendation .coach-caption, body.theme-light .coach-link, body.theme-light .coach-practice { color: #547c32; }
 
 @media (max-width: 1023px) {
   .workspace-layout { grid-template-columns: minmax(0, 1fr); max-width: 760px; gap: 24px; }
@@ -201,6 +239,9 @@ body.theme-light .welcome-footer { border-color: #d8dfcc; color: #64784e; }
   .workspace-layout { padding-top: 20px; }
 }
 @media (max-width: 520px) {
+  .workspace-history button { padding: 6px 7px; }
+  .workspace-history button span { display: none; }
+  .coach-heading, .coach-body { padding: 14px; }
   .ai-settings-grid > label > span { display: block; min-height: 2.5em; font-size: 12px; }
   .import-tabs { padding: 0 8px; }
   .import-tabs > button { flex-direction: column; gap: 5px; font-size: 10px; }

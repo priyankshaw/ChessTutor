@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   RotateCcw, Sliders, FolderOpen, RefreshCw, Volume2, VolumeX, 
-  ChevronRight, Play, Palette, AlertCircle,
+  ChevronLeft, ChevronRight, Play, Palette, AlertCircle, Home,
   Award, Eye, Sun, Moon, Globe, Sparkles,
   BookOpen
 } from 'lucide-react';
@@ -20,6 +20,7 @@ import OpeningExplorer from './components/OpeningExplorer';
 import PlayVsAI from './components/PlayVsAI';
 import PgnActions from './components/PgnActions';
 import useResponsiveBoard from './hooks/useResponsiveBoard';
+import useWorkspaceNavigation, { useWorkspaceState } from './hooks/useWorkspaceNavigation';
 import { calculateMaterial } from './utils/material';
 import { soundFx } from './utils/sound';
 import { API_BASE } from './config';
@@ -29,6 +30,8 @@ const DEFAULT_SETTINGS = {
   soundEnabled: true,
   theme: 'green', // 'green' | 'wood' | 'ocean'
   useAi: false,
+  completeExplanation: false,
+  usePieceNames: false,
   aiProvider: 'ollama',
   ollamaUrl: 'http://localhost:11434',
   ollamaModel: 'llama3.2',
@@ -38,20 +41,26 @@ const DEFAULT_SETTINGS = {
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export default function App() {
-  const [isAiMode, setIsAiMode] = useState(false);
-  const [gameData, setGameData] = useState(null);
-  const [currentIndex, setCurrentIndex] = useState(-1);
+  const navigation = useWorkspaceNavigation();
+  const { mode, navigate } = navigation;
+  const isAiMode = mode === 'ai';
+  const isExplorerMode = mode === 'openings';
+  const scope = mode === 'live' ? 'live' : 'review';
+  const [hasAiWorkspace, setHasAiWorkspace] = useState(false);
+  const [savedGameData, setGameData, setGameForScope] = useWorkspaceState(scope, null);
+  const gameData = mode === 'home' ? null : savedGameData;
+  const [currentIndex, setCurrentIndex, setIndexForScope] = useWorkspaceState(scope, -1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   
   // Interactive Variation / Exploration State
   // { branchIndex: number, positions: Array<Pos>, index: number } | null
-  const [activeVariation, setActiveVariation] = useState(null);
+  const [activeVariation, setActiveVariation, setVariationForScope] = useWorkspaceState(scope, null);
   const [isEvaluatingMove, setIsEvaluatingMove] = useState(false);
 
   // Right panel active tab: 'review' | 'analysis'
-  const [activeTab, setActiveTab] = useState('review');
+  const [activeTab, setActiveTab, setTabForScope] = useWorkspaceState(scope, 'review');
 
   const [isFlipped, setIsFlipped] = useState(false);
   const [showBestMoveArrow, setShowBestMoveArrow] = useState(true);
@@ -105,6 +114,14 @@ export default function App() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importInitialTab, setImportInitialTab] = useState('paste');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (mode === 'ai') setHasAiWorkspace(true);
+    setIsPlaying(false);
+    setIsRetryMode(false);
+    setPreviewArrows([]);
+    setIsImportOpen(false);
+    setIsSettingsOpen(false);
+  }, [mode]);
   const [sampleGames, setSampleGames] = useState([]);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisStageText, setAnalysisStageText] = useState('');
@@ -140,10 +157,10 @@ export default function App() {
   // Analyze PGN with Immediate Preview & Live Progress
   const analyzePgn = async (pgn) => {
     if (!pgn || !pgn.trim()) return;
-    setIsAiMode(false);
+    navigate('review');
+    setVariationForScope('review', null);
 
     setIsAnalyzing(true);
-    setIsExplorerMode(false);
     setAnalysisProgress(4);
     setAnalysisStageText('Phase 1/4: Parsing moves, opening book & ECO theory...');
     setAnalysisError('');
@@ -157,7 +174,7 @@ export default function App() {
       chess.loadPgn(pgn);
       const headers = chess.header() || {};
       const historyMoves = chess.history({ verbose: true });
-      const replay = new Chess();
+      const replay = new Chess(headers.FEN || START_FEN);
       
       const previewPositions = historyMoves.map((m, idx) => {
         const fenBefore = replay.fen();
@@ -185,14 +202,14 @@ export default function App() {
       });
 
       if (previewPositions.length > 0) {
-        setGameData({
+        setGameForScope('review', {
           headers,
           positions: previewPositions,
           counts: { white: {}, black: {} },
           accuracy: { white: 0, black: 0, white_performance: 0, black_performance: 0 },
           opening: { name: headers.Opening || headers.ECO || 'Opening in progress', eco: headers.ECO || '' }
         });
-        setCurrentIndex(0);
+        setIndexForScope('review', 0);
       }
     } catch (parseErr) {
       console.warn('Instant PGN preview parse error:', parseErr);
@@ -247,10 +264,9 @@ export default function App() {
       clearInterval(progressInterval);
       setAnalysisProgress(100);
       setAnalysisStageText('Complete! Finalizing interactive review...');
-      await new Promise(r => setTimeout(r, 450));
-      setGameData(data);
-      setCurrentIndex(0);
-      setActiveTab('review');
+      setGameForScope('review', data);
+      setIndexForScope('review', 0);
+      setTabForScope('review', 'review');
     } catch (e) {
       setAnalysisError(e.message || 'Error communicating with analysis engine.');
     } finally {
@@ -302,7 +318,7 @@ export default function App() {
       else if (pos.san?.includes('x')) soundFx.playCapture();
       else soundFx.playMove();
     }
-  }, [activeVariation, gameData, settings.soundEnabled]);
+  }, [activeVariation, gameData, settings.soundEnabled, setActiveVariation, setActiveTab, setCurrentIndex]);
 
   // Variation-aware step backward (Left Arrow / Prev Button)
   const handleNavPrev = useCallback(() => {
@@ -311,6 +327,7 @@ export default function App() {
         setActiveVariation(prev => ({ ...prev, index: prev.index - 1 }));
       } else {
         // At start of variation: step back returns to original game branch point!
+        setCurrentIndex(activeVariation.branchIndex);
         setActiveVariation(null);
       }
       return;
@@ -318,7 +335,7 @@ export default function App() {
     if (currentIndex >= 0) {
       handleSelectIndex(currentIndex - 1);
     }
-  }, [activeVariation, currentIndex, handleSelectIndex]);
+  }, [activeVariation, currentIndex, handleSelectIndex, setActiveVariation, setCurrentIndex]);
 
   // Variation-aware step forward (Right Arrow / Next Button)
   const handleNavNext = useCallback(() => {
@@ -331,19 +348,19 @@ export default function App() {
     if (gameData && currentIndex < gameData.positions.length - 1) {
       handleSelectIndex(currentIndex + 1);
     }
-  }, [activeVariation, gameData, currentIndex, handleSelectIndex]);
+  }, [activeVariation, gameData, currentIndex, handleSelectIndex, setActiveVariation]);
 
   const handleNavFirst = useCallback(() => {
     setActiveVariation(null);
     handleSelectIndex(-1);
-  }, [handleSelectIndex]);
+  }, [handleSelectIndex, setActiveVariation]);
 
   const handleNavLast = useCallback(() => {
     setActiveVariation(null);
     if (gameData?.positions?.length) {
       handleSelectIndex(gameData.positions.length - 1);
     }
-  }, [gameData, handleSelectIndex]);
+  }, [gameData, handleSelectIndex, setActiveVariation]);
 
   // Key moments navigation
   const keyMomentIndices = useMemo(() => {
@@ -420,25 +437,46 @@ export default function App() {
     }
   };
 
-  const handlePreviewLine = (line) => {
-    if (!currentPos || !line || line.length === 0) return;
-    const bestFrom = currentPos.best_move?.uci?.substring(0, 2);
-    const bestTo = currentPos.best_move?.uci?.substring(2, 4);
-    const arrows = [];
-    if (bestFrom && bestTo) {
-      arrows.push({ from: bestFrom, to: bestTo, color: '#38bdf8', isDashed: true });
+  const handlePreviewLine = (line, source = 'best') => {
+    if (!currentPos || !line?.length) return;
+    const chess = new Chess(currentPos.fen_before);
+    const prefix = activeVariation ? activeVariation.positions.slice(0, activeVariation.index) : [];
+    const positions = [];
+    for (const san of line) {
+      const fenBefore = chess.fen();
+      const moveNumber = chess.moveNumber();
+      let move;
+      try { move = chess.move(san); } catch { break; }
+      const sourceSteps = source === 'played'
+        ? [{ san: currentPos.san, text: currentPos.explanation?.why_played, complete_text: currentPos.explanation?.complete_why_played }, ...(currentPos.explanation?.refutation_steps || [])]
+        : source === 'best' ? currentPos.explanation?.best_steps || []
+          : currentPos.explanation?.complete_evidence?.find(idea => idea.line.join(' ') === line.join(' '))?.steps || [];
+      const step = sourceSteps[positions.length];
+      positions.push({
+        ply: (moveNumber - 1) * 2 + (move.color === 'w' ? 1 : 2),
+        move_number: moveNumber, color: move.color === 'w' ? 'white' : 'black', san: move.san,
+        uci: `${move.from}${move.to}${move.promotion || ''}`, from_square: move.from, to_square: move.to,
+        fen_before: fenBefore, fen_after: chess.fen(), isVariation: true,
+        classification: { classification: 'book', name: source === 'purpose' ? 'Illustration' : 'Engine line', symbol: '•', color: '#5c8bb0' },
+        explanation: { why_played: step?.text || (source === 'proof' || source === 'purpose' ? 'Verified illustration; replies may vary.' : 'Engine continuation.'), complete_why_played: step?.complete_text },
+      });
     }
-    setPreviewArrows(arrows);
+    if (!positions.length) return;
+    setIsPlaying(false);
+    setIsRetryMode(false);
+    setPreviewArrows([]);
+    setActiveVariation({ branchIndex: activeVariation ? activeVariation.branchIndex : currentIndex - 1,
+      positions: [...prefix, ...positions], index: prefix.length });
+    setActiveTab('analysis');
   };
 
   // Start Clean Live Play / Free Board
   const handleStartLiveBoard = useCallback(() => {
-    setIsAiMode(false);
+    navigate('live');
     setIsPlaying(false);
     setIsRetryMode(false);
-    setActiveVariation(null);
     setPreviewArrows([]);
-    setGameData({
+    setGameForScope('live', previous => previous || {
       headers: {
         White: 'Live White',
         Black: 'Live Black',
@@ -450,28 +488,16 @@ export default function App() {
       accuracy: { white: 100, black: 100, white_performance: 0, black_performance: 0 },
       opening: { name: 'Starting Position', eco: '' }
     });
-    setCurrentIndex(-1);
-    setActiveTab('analysis');
-    setIsExplorerMode(false);
-  }, []);
+    setTabForScope('live', 'analysis');
+  }, [navigate, setGameForScope, setTabForScope]);
 
   // ---------- Opening Explorer (isolated mode: own move list, no engine eval) ----------
-  const [isExplorerMode, setIsExplorerMode] = useState(false);
   const [explorerMoves, setExplorerMoves] = useState([]);
   const [explorerIndex, setExplorerIndex] = useState(0);
   // Which side the user is learning: 'both' | 'white' | 'black'
   const [explorerPerspective, setExplorerPerspective] = useState('both');
 
-  const goHome = () => {
-    setIsAiMode(false);
-    setIsExplorerMode(false);
-    setIsPlaying(false);
-    setIsRetryMode(false);
-    setActiveVariation(null);
-    setPreviewArrows([]);
-    setGameData(null);
-    setCurrentIndex(-1);
-  };
+  const goHome = () => navigate('home');
 
   const handleExplorerPerspective = useCallback((side) => {
     setExplorerPerspective(side);
@@ -480,27 +506,17 @@ export default function App() {
     else if (side === 'white') setIsFlipped(false);
   }, []);
 
-  const handleStartOpeningExplorer = useCallback(() => {
-    setIsAiMode(false);
-    setIsPlaying(false);
-    setIsRetryMode(false);
-    setActiveVariation(null);
-    setPreviewArrows([]);
-    setExplorerMoves([]);
-    setExplorerIndex(0);
-    setIsExplorerMode(true);
-  }, []);
+  const handleStartOpeningExplorer = useCallback(() => navigate('openings'), [navigate]);
 
   const handleLoadOpeningLine = useCallback((sanList) => {
     setIsPlaying(false);
     setIsRetryMode(false);
-    setActiveVariation(null);
     setPreviewArrows([]);
     const list = Array.isArray(sanList) ? sanList : [];
     setExplorerMoves(list);
     setExplorerIndex(0);
-    setIsExplorerMode(true);
-  }, []);
+    navigate('openings');
+  }, [navigate]);
 
   // Board state derived from explorer line
   const explorerBoard = useMemo(() => {
@@ -552,6 +568,7 @@ export default function App() {
 
   // Compute current position (Variation-aware)
   const currentPos = useMemo(() => {
+    if (mode === 'home') return null;
     if (activeVariation) {
       return activeVariation.positions[activeVariation.index] || null;
     }
@@ -559,7 +576,7 @@ export default function App() {
       return gameData.positions[currentIndex] || null;
     }
     return null;
-  }, [activeVariation, currentIndex, gameData]);
+  }, [activeVariation, currentIndex, gameData, mode]);
 
   // Compute current FEN (Variation-aware)
   const currentFen = useMemo(() => {
@@ -880,7 +897,8 @@ export default function App() {
       .catch(err => console.error('Variation eval error:', err))
       .finally(() => setIsEvaluatingMove(false));
     }
-  }, [currentFen, isRetryMode, gameData, activeVariation, currentIndex, settings.soundEnabled, handleSelectIndex]);
+  }, [currentFen, isRetryMode, gameData, activeVariation, currentIndex, settings.soundEnabled, handleSelectIndex,
+    setActiveTab, setCurrentIndex, setActiveVariation, setGameData, currentPos, handleMakeMoveInPractice]);
 
   // Autoplay loop
   useEffect(() => {
@@ -910,12 +928,14 @@ export default function App() {
       clearInterval(playTimerRef.current);
     }
     return () => clearInterval(playTimerRef.current);
-  }, [isPlaying, gameData, activeVariation, handleSelectIndex]);
+  }, [isPlaying, gameData, activeVariation, handleSelectIndex, setActiveVariation, setCurrentIndex]);
 
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || isImportOpen || isSettingsOpen || mode === 'home'
+        || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
+        || (e.target.tagName === 'BUTTON' && [' ', 'Enter'].includes(e.key))) return;
       if (isAiMode) {
         if (e.key.toLowerCase() === 'f' && e.target.tagName !== 'SELECT') setIsFlipped(value => !value);
         return;
@@ -957,10 +977,10 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNavNext, handleNavPrev, handleNavFirst, handleNavLast, activeVariation, isExplorerMode, explorerGoTo, explorerIndex, explorerMoves.length, isAiMode]);
+  }, [handleNavNext, handleNavPrev, handleNavFirst, handleNavLast, activeVariation, isExplorerMode, explorerGoTo, explorerIndex, explorerMoves.length, isAiMode, isImportOpen, isSettingsOpen, mode, setActiveVariation]);
 
   // Board source: explorer line or game/analysis
-  const boardFen = isExplorerMode ? explorerBoard.fen : currentFen;
+  const boardFen = mode === 'home' ? START_FEN : isExplorerMode ? explorerBoard.fen : currentFen;
 
   const materialData = useMemo(() => {
     return calculateMaterial(boardFen);
@@ -1100,14 +1120,23 @@ export default function App() {
       </header>
 
       {/* Main Analysis Workspace */}
-      {isAiMode ? (
-        <PlayVsAI settings={settings} boardSize={boardSize} onResize={handleResizeBoard} onReview={analyzePgn} flipped={isFlipped} onSetFlipped={setIsFlipped} onClose={goHome} />
-      ) : (
+      <nav className="workspace-navigation" aria-label="Workspace navigation">
+        <div className="workspace-history">
+          <button aria-label="Go back" disabled={!navigation.canBack} onClick={navigation.back}><ChevronLeft size={17} /><span>Back</span></button>
+          <button aria-label="Go forward" disabled={!navigation.canForward} onClick={navigation.forward}><ChevronRight size={17} /><span>Forward</span></button>
+        </div>
+        <div className="workspace-breadcrumb">
+          <button onClick={goHome} aria-label="Home"><Home size={14} /></button>
+          <ChevronRight size={12} />
+          <span data-testid="workspace-title">{{ home: 'Your workspace', ai: 'Play against AI', review: 'Game review', live: 'Live analysis', openings: 'Opening explorer' }[mode]}</span>
+        </div>
+      </nav>
+      {!isAiMode && (
       <main className="workspace-layout flex-1 w-full mx-auto">
         {/* Left Column: Board + Advantage Chart */}
         <div ref={boardColumnRef} className="board-column min-w-0 flex flex-col items-center justify-start space-y-4">
           {/* Analysis Loading & Progress Bar */}
-          {isAnalyzing && (
+          {isAnalyzing && mode === 'review' && (
             <div 
               style={{ width: `${fittedBoardSize + 44}px`, maxWidth: '100%' }}
               className="p-4 bg-gradient-to-r from-[#1e1d1a] to-[#262421] border-2 border-[#81b64c]/40 rounded-2xl shadow-2xl backdrop-blur-md space-y-2.5 animate-in fade-in duration-300"
@@ -1149,7 +1178,7 @@ export default function App() {
           {/* Board Area with flanking Player Cards and Eval Bar */}
           <div className="board-workspace flex flex-col items-center space-y-2.5" style={{ width: `${fittedBoardSize + 44}px`, maxWidth: '100%' }}>
             {/* Variation Alert Banner */}
-            {activeVariation && (
+            {activeVariation && mode !== 'home' && (
               <div className="w-full pl-11 animate-in fade-in slide-in-from-top-2 duration-200">
                 <div className="flex items-center justify-between px-3.5 py-2.5 bg-gradient-to-r from-amber-500/20 via-[#262421] to-[#1e1d1a] border border-amber-500/50 rounded-xl shadow-lg">
                   <div className="flex items-center gap-2.5">
@@ -1198,12 +1227,12 @@ export default function App() {
             )}
 
             {/* Board + Calibrated Damped Evaluation Bar */}
-            <div className="flex items-center gap-3 w-full justify-center">
+            <div className="grid grid-cols-[32px_minmax(0,1fr)] items-stretch gap-3 w-full">
               <EvaluationBar
                 evalData={isExplorerMode ? { white_cp: 0, white_win_percent: 50.0 } : currentPos ? currentPos.eval : (currentIndex === -1 || !gameData?.positions?.length ? { white_cp: 0, white_win_percent: 50.0 } : null)}
                 isWhite={currentPos ? currentPos.color === 'white' : true}
                 flipped={isFlipped}
-                height={fittedBoardSize}
+                height="100%"
               />
 
               <ChessBoard
@@ -1216,7 +1245,7 @@ export default function App() {
                 previewArrows={previewArrows}
                 flipped={isFlipped}
                 theme={settings.theme}
-                isInteractive={true}
+                isInteractive={mode !== 'home'}
                 onMakeMove={isExplorerMode ? explorerBoardMove : handleUserMakeMove}
                 size={fittedBoardSize}
                 onResize={handleResizeBoard}
@@ -1283,7 +1312,7 @@ export default function App() {
               onLoadLine={handleLoadOpeningLine}
               onHoverMove={(from, to) => setPreviewArrows([{ from, to, color: '#d5a47e', isDashed: false }])}
               onLeaveMove={() => setPreviewArrows([])}
-              onClose={() => { setIsExplorerMode(false); setPreviewArrows([]); }}
+              onClose={goHome}
             />
           ) : gameData ? (
             <>
@@ -1336,6 +1365,9 @@ export default function App() {
                 <div className="space-y-3">
                   <CoachPanel
                     currentPosition={currentPos}
+                    completeExplanation={settings.completeExplanation}
+                    usePieceNames={settings.usePieceNames}
+                    nextPlayedPosition={!activeVariation ? gameData?.positions[currentIndex + 1] : null}
                     showBestMoveArrow={showBestMoveArrow}
                     setShowBestMoveArrow={setShowBestMoveArrow}
                     showPlayedMoveArrow={showPlayedMoveArrow}
@@ -1377,7 +1409,7 @@ export default function App() {
               </div>
               <div className="welcome-actions">
                 <button data-testid="ai-entry" className="workspace-card workspace-card-featured"
-                  onClick={() => { setIsAiMode(true); setIsExplorerMode(false); setIsPlaying(false); setIsRetryMode(false); }}>
+                  onClick={() => navigate('ai')}>
                   <span className="workspace-card-icon"><Play className="w-5 h-5" /></span>
                   <span className="workspace-card-copy"><strong>Play against AI</strong><span>1800–2500 Elo or maximum Stockfish</span></span>
                   <ChevronRight className="workspace-card-chevron w-4 h-4" />
@@ -1405,6 +1437,10 @@ export default function App() {
         </div>
       </main>
       )}
+
+      {hasAiWorkspace && <div hidden={!isAiMode} className="ai-workspace">
+        <PlayVsAI settings={settings} boardSize={boardSize} onResize={handleResizeBoard} onReview={analyzePgn} flipped={isFlipped} onSetFlipped={setIsFlipped} onClose={goHome} />
+      </div>}
 
       {/* Modals */}
       <ImportModal
