@@ -1,6 +1,7 @@
 """Audit every response in the user's real game against its legal board state."""
 import json
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 
 import chess
 import chess.pgn
@@ -83,8 +84,8 @@ for position in data['positions']:
     label = f"{position['move_number']}{'.' if position['color'] == 'white' else '...'}{position['san']}"
     explanation = position['explanation']
     report.append(f"| {label} | {explanation['complete_why_played']} | {position['best_move']['san']}: {explanation['complete_why_best']} |")
-Path('scratch/teaching_verified.json').write_text(json.dumps(data), encoding='utf-8')
-Path('scratch/feedback_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
+(ARTIFACT_DIR / 'teaching_verified.json').write_text(json.dumps(data), encoding='utf-8')
+(ARTIFACT_DIR / 'feedback_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
 print('PASS: all 96 board states, short/complete feedback, legal future-plan proofs, evaluation-backed blunders, legal checking exchange.')
 print('10...Nxd3+:', ten['classification']['name'], ten['classification']['cp_loss'], 'cp loss')
 print(ten['explanation']['why_played'])

@@ -121,7 +121,8 @@ ChessTutor/
 │   ├── src/              React interface, hooks, and utilities
 │   └── tests/            Browser and notation tests
 ├── docs/TESTING.md       Current testing workflow
-├── scratch/             Audit scripts and generated local results
+├── tools/               Reproducible engine and explanation audits
+├── artifacts/           Generated local audit output (ignored)
 ├── DEPLOYMENT.md         Separate frontend/API deployment
 ├── PROJECT.md            Architecture overview
 ├── run.py                Local server launcher

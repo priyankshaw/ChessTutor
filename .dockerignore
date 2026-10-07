@@ -5,7 +5,9 @@
 .venv
 venv
 frontend
-scratch
+tools
+artifacts
+logs
 docs
 **/__pycache__
 **/*.py[cod]

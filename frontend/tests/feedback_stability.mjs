@@ -1,10 +1,11 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { explanationForSide } from '../src/utils/explanationText.js';
 
 const pgn = fs.readFileSync('../backend/tests/data/stockfish_1800_review.pgn', 'utf8');
-const verified = fs.readFileSync('../scratch/teaching_verified.json', 'utf8');
+const verified = fs.readFileSync('../artifacts/teaching_verified.json', 'utf8');
 const game = JSON.parse(verified);
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
@@ -77,10 +78,10 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-testid="coach-panel"]').dataset.ply === '21');
   assert.equal(await page.$eval('.coach-body', element => element.scrollTop), 0);
   assert.deepEqual(await measure(), anchor, 'Next move after scrolling moved controls');
-  await page.screenshot({ path: '../scratch/feedback-stable.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/feedback-stable.png', fullPage: true });
   assert.deepEqual(errors, []);
   console.log('PASS: all 96 plies in both modes at desktop and two mobile sizes; same forward-button coordinates, fixed coach height, expanded/long explanations scroll internally.');
 } catch (error) {
-  await page.screenshot({ path: '../scratch/feedback-stability-debug.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/feedback-stability-debug.png', fullPage: true });
   throw error;
 } finally { await browser.close(); }

@@ -1,4 +1,5 @@
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 import json
 import chess
 import chess.engine
@@ -32,4 +33,4 @@ with chess.engine.SimpleEngine.popen_uci(str(Path('backend/bin/stockfish.exe').r
     info = engine.analyse(current, chess.engine.Limit(time=5))
     results['game_continuation'] = describe(info, current, board.turn)
     print('AFTER Nxd3+ Qxd3 Ne8', results['game_continuation'], flush=True)
-Path('scratch/exchange_audit.json').write_text(json.dumps(results, indent=2))
+(ARTIFACT_DIR / 'exchange_audit.json').write_text(json.dumps(results, indent=2))

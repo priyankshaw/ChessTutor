@@ -1,6 +1,7 @@
 """Replay the user's Ragozin game and verify concise purposes and tactical proofs."""
 import json
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 
 import chess
 import chess.pgn
@@ -12,7 +13,7 @@ with fixture.open() as source:
 response = httpx.post('http://127.0.0.1:8000/api/analyze', json={'pgn': fixture.read_text(), 'depth': 16}, timeout=240)
 response.raise_for_status()
 data = response.json()
-Path('scratch/ragozin_latest_response.json').write_text(json.dumps(data), encoding='utf-8')
+(ARTIFACT_DIR / 'ragozin_latest_response.json').write_text(json.dumps(data), encoding='utf-8')
 assert len(data['positions']) == 32
 board = game.board()
 report = ['# Ragozin explanation audit', '',
@@ -63,8 +64,8 @@ assert 'defending e1 with your knight' in mate['complete_why_played']
 assert 'rook on a1' in mate['complete_why_best']
 assert 'defending d4' not in mate['complete_why_best']
 assert mate['teaching']['comparison_line'][-1] == 'Rxe1'
-Path('scratch/ragozin_verified.json').write_text(json.dumps(data), encoding='utf-8')
-Path('scratch/ragozin_readability_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
+(ARTIFACT_DIR / 'ragozin_verified.json').write_text(json.dumps(data), encoding='utf-8')
+(ARTIFACT_DIR / 'ragozin_readability_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
 print('PASS: all 32 plies; concise purposes, routine reply padding removed, legal lines, captured-pawn threat removed, back-rank mate and rook defence verified.')
 print('16.Ng5:', mate['complete_why_played'])
 print('Best:', mate['complete_why_best'])

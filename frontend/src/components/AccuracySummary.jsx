@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, BookOpen, Play, Award, Zap, ThumbsUp } from 'lucide-react';
+import { Trophy, BookOpen, Play, Zap, ThumbsUp } from 'lucide-react';
 
 const BADGES = [
   { key: 'brilliant', name: 'Brilliant', symbol: '!!', color: '#1baca6' },

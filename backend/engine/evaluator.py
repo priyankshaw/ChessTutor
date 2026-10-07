@@ -2,7 +2,7 @@ import chess
 import chess.engine
 import math
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from .stockfish_manager import ensure_stockfish
 
 logger = logging.getLogger(__name__)
@@ -24,21 +24,6 @@ def cp_to_win_percent(cp: Optional[int], mate: Optional[int]) -> float:
         return round(max(0.0, min(100.0, val)), 1)
     except OverflowError:
         return 100.0 if cp > 0 else 0.0
-
-def parse_wdl(wdl_obj) -> Optional[float]:
-    """Extracts expected win probability directly from Stockfish NNUE WDL object."""
-    if wdl_obj is None:
-        return None
-    try:
-        wins = getattr(wdl_obj, 'wins', 0)
-        draws = getattr(wdl_obj, 'draws', 0)
-        losses = getattr(wdl_obj, 'losses', 0)
-        total = wins + draws + losses
-        if total > 0:
-            return round(((wins + 0.5 * draws) / float(total)) * 100.0, 1)
-    except Exception:
-        pass
-    return None
 
 class StockfishEvaluator:
     def __init__(self, stockfish_path: Optional[str] = None):
@@ -203,4 +188,3 @@ class StockfishEvaluator:
             except Exception:
                 pass
             self.engine = None
-

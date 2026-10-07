@@ -12,7 +12,7 @@ verifying:
   5. Overall move classification agreement >= 80% with ground truth.
 
 Usage:
-    python scratch/benchmark_11_games.py [--game GAME_ID] [--depth DEPTH] [--fast] [--verbose] [--strict]
+    python -m tools.benchmark_11_games [--game GAME_ID] [--depth DEPTH] [--fast] [--verbose] [--strict]
 """
 
 import sys
@@ -69,7 +69,7 @@ class GameBenchmarkReport:
 
 
 class BenchmarkRunner:
-    def __init__(self, dataset_path: str = "scratch/test_games.json", depth: int = 14, verbose: bool = False):
+    def __init__(self, dataset_path: str = "backend/tests/data/benchmark_games.json", depth: int = 14, verbose: bool = False):
         self.dataset_path = dataset_path
         self.depth = depth
         self.verbose = verbose
@@ -417,7 +417,7 @@ def main():
     parser.add_argument("--fast", action="store_true", help="Fast smoke mode (depth=10)")
     parser.add_argument("--verbose", action="store_true", help="Print move-by-move evaluation and check details")
     parser.add_argument("--strict", action="store_true", help="Exit with non-zero code on any assertion failure")
-    parser.add_argument("--dataset", type=str, default="scratch/test_games.json", help="Path to test_games.json")
+    parser.add_argument("--dataset", type=str, default="backend/tests/data/benchmark_games.json", help="Path to the benchmark game dataset")
     args = parser.parse_args()
 
     depth = 10 if args.fast else args.depth

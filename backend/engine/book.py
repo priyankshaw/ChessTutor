@@ -227,11 +227,3 @@ def get_game_opening(san_history: List[str], board_after: Optional[chess.Board] 
             return OPENINGS_MAP[first]
 
     return matched
-
-def is_book_position(board: chess.Board) -> bool:
-    """Checks whether a given board position is a recognized opening book position."""
-    try:
-        epd = board.epd(en_passant='fen')
-        return (epd in BOOK_FENS) or (epd in FEN_TO_OPENING)
-    except Exception:
-        return False

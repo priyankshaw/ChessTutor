@@ -1,6 +1,7 @@
 """Integration check against the active server, using the supplied 90-ply game."""
 import json
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 
 import httpx
 
@@ -23,7 +24,7 @@ for item in data['positions']:
     assert len(item['explanation']['why_played'].split()) <= 25
     assert len(item['explanation']['why_best'].split()) <= 25
 assert data['positions'][-1]['san'] == 'Rh1#'
-Path('scratch/review_verified.json').write_text(json.dumps(data), encoding='utf-8')
+(ARTIFACT_DIR / 'review_verified.json').write_text(json.dumps(data), encoding='utf-8')
 print('PASS: full 90-ply game reviewed; every explanation uses board evidence.')
 print('28.Nd2:', explanation['why_played'])
 print('Best:', explanation['why_best'])

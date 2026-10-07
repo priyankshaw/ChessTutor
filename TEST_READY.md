@@ -16,8 +16,8 @@ The infrastructure consists of two primary test suites covering backend algorith
 
 | Suite | File Path | Scope | Verification Type |
 |---|---|---|---|
-| **Tier 3: 11-Game Ground Truth Benchmark** | `scratch/benchmark_11_games.py` | Full 11-game regression benchmark covering all 4 Elo bands (370 to 3470 Elo) | Automated CLI Runner with Stockfish 19 NNUE |
-| **Ground Truth Dataset** | `scratch/test_games.json` | 11 verified games with complete PGNs, Elo headers, and move-level assertions | Offline JSON Dataset |
+| **Tier 3: 11-Game Ground Truth Benchmark** | `tools/benchmark_11_games.py` | Full 11-game regression benchmark covering all 4 Elo bands (370 to 3470 Elo) | Automated CLI Runner with Stockfish 19 NNUE |
+| **Ground Truth Dataset** | `backend/tests/data/benchmark_games.json` | 11 verified games with complete PGNs, Elo headers, and move-level assertions | Offline JSON Dataset |
 | **Tier 4: Headless Browser E2E Suite** | `frontend/tests/headless_eval_bar.cjs` | Evaluation bar stability, zero jitter, checkmate perspective invariance on Games 1, 2, 6, 8, optimistic continuity, and coach explanations | Puppeteer-core with headless Google Chrome |
 | **Architecture & Methodology Guide** | `TEST_INFRA.md` | Opaque-box testing philosophy, 4-tier methodology, oracle derivation, and quality thresholds | Specification Document |
 
@@ -29,16 +29,16 @@ The infrastructure consists of two primary test suites covering backend algorith
 
 ```powershell
 # Run full benchmark across all 11 games (default depth 14)
-python scratch/benchmark_11_games.py
+python tools/benchmark_11_games.py
 
 # Run quick benchmark with depth 10 for fast smoke testing
-python scratch/benchmark_11_games.py --fast
+python tools/benchmark_11_games.py --fast
 
 # Run single game review benchmark (e.g. Game 1)
-python scratch/benchmark_11_games.py --game game_1
+python tools/benchmark_11_games.py --game game_1
 
 # Run with verbose ply-by-ply evaluations and strict exit codes
-python scratch/benchmark_11_games.py --game game_4 --depth 16 --verbose --strict
+python tools/benchmark_11_games.py --game game_4 --depth 16 --verbose --strict
 ```
 
 ### B. Run Headless Browser E2E Test Suite (Tier 4)
@@ -128,11 +128,11 @@ HEADLESS BROWSER TEST RESULTS: 16/16 PASSED (100.0%)
 ## 5. Escalation & Guidance for Implementation Agents
 
 1. **For Worker M1 (`backend/engine/tactics.py`)**:
-   - `scratch/benchmark_11_games.py --game game_4` will verify that Carlsen's 4 false positives (`Nd6+`, `Qd3`, `Kd1`, `Qxb7`) are eliminated down to 0 brilliants.
-   - `scratch/benchmark_11_games.py --game game_6` and `--game game_11` will verify that `Rxf7` recaptures are not awarded Brilliant.
-   - `scratch/benchmark_11_games.py --game game_1`, `--game game_6`, `--game game_8` will verify that `14... Nxd4!!`, `19... Bf5!!`, and `12... Nxg4!!` remain awarded Brilliant.
+   - `tools/benchmark_11_games.py --game game_4` will verify that Carlsen's 4 false positives (`Nd6+`, `Qd3`, `Kd1`, `Qxb7`) are eliminated down to 0 brilliants.
+   - `tools/benchmark_11_games.py --game game_6` and `--game game_11` will verify that `Rxf7` recaptures are not awarded Brilliant.
+   - `tools/benchmark_11_games.py --game game_1`, `--game game_6`, `--game game_8` will verify that `14... Nxd4!!`, `19... Bf5!!`, and `12... Nxg4!!` remain awarded Brilliant.
 2. **For Worker M2 (`backend/services/analyzer.py` & `EvaluationBar.jsx`)**:
    - `node frontend/tests/headless_eval_bar.cjs` verifies checkmate perspective stability and zero oscillation.
 3. **For Worker M3 (`backend/engine/classifier.py` & `explainer.py`)**:
-   - `scratch/benchmark_11_games.py --game game_4` and `--game game_9` will verify that master performance ratings scale to $\ge 3200$ and $\ge 3400$.
-   - `scratch/benchmark_11_games.py --game game_7` will verify that beginner ratings and accuracies drop from inflatedGM levels to calibrated $350–600$ and $50\%–68\%$.
+   - `tools/benchmark_11_games.py --game game_4` and `--game game_9` will verify that master performance ratings scale to $\ge 3200$ and $\ge 3400$.
+   - `tools/benchmark_11_games.py --game game_7` will verify that beginner ratings and accuracies drop from inflatedGM levels to calibrated $350–600$ and $50\%–68\%$.

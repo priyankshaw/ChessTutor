@@ -1,3 +1,4 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -5,7 +6,7 @@ import { Chess } from 'chess.js';
 import { explanationForSide } from '../src/utils/explanationText.js';
 
 const pgn = fs.readFileSync('../backend/tests/data/stockfish_1800_review.pgn', 'utf8');
-const verified = fs.readFileSync('../scratch/teaching_verified.json', 'utf8');
+const verified = fs.readFileSync('../artifacts/teaching_verified.json', 'utf8');
 const game = JSON.parse(verified);
 // Ranking among close alternatives can vary; use a real h3 recommendation.
 // Backend tests independently cover this exact purpose before move 12.O-O.
@@ -101,6 +102,6 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: default short mode, persistent checkbox, instant switching without analysis calls, verified Bg4 purpose, legal illustration PGN, complete engine-line steps, fixed controls.');
 } catch (error) {
-  await page.screenshot({ path: '../scratch/complete-explanation-debug.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/complete-explanation-debug.png', fullPage: true });
   throw error;
 } finally { await browser.close(); }

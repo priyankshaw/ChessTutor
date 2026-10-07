@@ -50,6 +50,6 @@ Core explanations are deterministic. Optional language-model coaching is an addi
 
 ## Verification and generated files
 
-Backend regressions and PGN fixtures live in `backend/tests/`. Frontend browser suites live in `frontend/tests/`. Audit scripts in `scratch/` generate local analysis responses, reports, and screenshots.
+Backend regressions and PGN fixtures live in `backend/tests/`. Frontend browser suites live in `frontend/tests/`. Audit scripts in `tools/` generate local analysis responses, reports, and screenshots.
 
 See [Testing](docs/TESTING.md) for the current workflow. `TEST_INFRA.md` and `TEST_READY.md` retain historical calibration plans and results; they are not a certification of the current build.

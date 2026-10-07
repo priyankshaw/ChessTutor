@@ -1,15 +1,16 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { explanationForSide, explanationInWords } from '../src/utils/explanationText.js';
 
-const selections = JSON.parse(fs.readFileSync('../scratch/profile_audit_selection.json', 'utf8'));
+const selections = JSON.parse(fs.readFileSync('../artifacts/profile_audit_selection.json', 'utf8'));
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--no-sandbox'] });
 const errors = [];
 let activePage;
 try {
   for (const [index, selection] of selections.entries()) {
-    const verified = fs.readFileSync(`../scratch/profile_game_${index + 1}_verified.json`, 'utf8');
+    const verified = fs.readFileSync(`../artifacts/profile_game_${index + 1}_verified.json`, 'utf8');
     const game = JSON.parse(verified);
     const page = await browser.newPage();
     activePage = page;
@@ -54,7 +55,7 @@ try {
   assert.deepEqual(errors, []);
 } catch (error) {
   if (activePage && !activePage.isClosed()) {
-    await activePage.screenshot({ path: '../scratch/profile-explanations-debug.png', fullPage: true });
+    await activePage.screenshot({ path: '../artifacts/profile-explanations-debug.png', fullPage: true });
     console.log((await activePage.$eval('body', element => element.innerText)).slice(-1800));
   }
   throw error;

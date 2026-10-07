@@ -1,3 +1,4 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -5,7 +6,7 @@ import { Chess } from 'chess.js';
 import { explanationForSide, explanationInWords, moveInWords } from '../src/utils/explanationText.js';
 
 const pgn = fs.readFileSync('../backend/tests/data/ragozin_beginner_review.pgn', 'utf8');
-const verified = fs.readFileSync('../scratch/ragozin_verified.json', 'utf8');
+const verified = fs.readFileSync('../artifacts/ragozin_verified.json', 'utf8');
 const game = JSON.parse(verified);
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
@@ -98,7 +99,7 @@ try {
   await page.click('.coach-details summary');
   assert.equal(await page.$eval('[data-testid="recorded-reply"]', element => element.textContent), 'In the game, White played Bishop to d3.');
   assert.match(await page.$eval('[data-testid="suggested-reply"]', element => element.textContent), /^Possible White reply/);
-  await page.screenshot({ path: '../scratch/black-recapture-viewpoint.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/black-recapture-viewpoint.png', fullPage: true });
   await click('Explore this line');
   await page.waitForFunction(() => document.body.textContent.includes('Variation Line'));
   await page.click('[aria-label="Copy variation PGN"]');
@@ -112,7 +113,7 @@ try {
   await page.click('[title="Previous Move (Left Arrow)"]');
   await page.waitForFunction(() => document.querySelector('[data-testid="coach-panel"]').dataset.ply === '31');
   assert.ok(await page.$eval('[data-testid="best-summary"] p', element => element.textContent.includes('rook on a1') && !element.textContent.includes('Qe1') && !element.textContent.includes('Rxe1')));
-  await page.screenshot({ path: '../scratch/beginner-mate-defence.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/beginner-mate-defence.png', fullPage: true });
   await page.click('.coach-details summary');
   await click('Test the countercapture');
   await page.waitForFunction(() => document.body.textContent.includes('Variation Line'));
@@ -125,10 +126,10 @@ try {
   await page.click('[title="Engine Settings"]');
   await page.waitForSelector('[aria-label="Use piece names"]');
   assert.equal(await page.$eval('[aria-label="Use piece names"]', input => input.checked), true);
-  await page.screenshot({ path: '../scratch/beginner-settings.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/beginner-settings.png', fullPage: true });
   assert.deepEqual(errors, []);
   console.log('PASS: all 32 plies in four wording modes at desktop and two mobile sizes; saved piece-name preference, instant switching, fixed controls, mate defence, SAN PGN and legal variation preserved.');
 } catch (error) {
-  await page.screenshot({ path: '../scratch/beginner-explanations-debug.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/beginner-explanations-debug.png', fullPage: true });
   throw error;
 } finally { await browser.close(); }

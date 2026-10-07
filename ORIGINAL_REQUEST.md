@@ -169,7 +169,7 @@ Empirical testing on the 11 user games revealed three critical issues:
 ## Acceptance Criteria
 
 ### Automated Verification Against 11 Test Games
-- [ ] Run automated regression benchmark (scratch/benchmark_11_games.py) on all 11 test games:
+- [ ] Run automated regression benchmark (tools/benchmark_11_games.py) on all 11 test games:
   - Zero Brilliant Spam: Game 4 has 0 Brilliant moves (down from 4). Game 6 7... Rxf7 is NOT Brilliant. Game 8 48... Ke8 is NOT Brilliant.
   - True Brilliants Preserved: Game 1 14... Nxd4, Game 6 19... Bf5, and Game 8 12... Nxg4 are correctly awarded Brilliant (!!).
   - Magnus Carlsen Game 4: White accuracy >= 98%, Black accuracy ~ 80% - 83%. White rating >= 3200.

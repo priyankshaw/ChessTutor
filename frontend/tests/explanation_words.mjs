@@ -22,6 +22,8 @@ const moves = {
 };
 for (const [san, words] of Object.entries(moves)) assert.equal(moveInWords(san), words, san);
 const read = text => explanationInWords(text, true);
+assert.equal(read('Qxb7 recovers a pawn.'), 'Capturing on b7 with the queen recovers a pawn.');
+assert.equal(read('Nxe6 wins a pawn.'), 'Capturing on e6 with the knight wins a pawn.');
 assert.equal(read('Adds a defender to your pawn on d4 against the knight on c6.'), 'Adds a defender to your pawn on d4 against the knight on c6.');
 assert.equal(read('Bg5 clears c1, letting your rook on a1 answer Qe1+ with Rxe1.'), 'Moving the bishop to g5 clears c1, letting your rook on a1 answer a queen check on e1 with a rook capture on e1.');
 assert.equal(read('Supports e4: a pawn advancing to e4 would be defended by the knight on c3.'), 'Supports a pawn move to e4: a pawn advancing to e4 would be defended by the knight on c3.');

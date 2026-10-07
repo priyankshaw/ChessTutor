@@ -1,3 +1,4 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -5,7 +6,7 @@ import { Chess } from 'chess.js';
 import { explanationForSide } from '../src/utils/explanationText.js';
 
 const pgn = fs.readFileSync('../backend/tests/data/stockfish_1800_review.pgn', 'utf8');
-const verified = fs.readFileSync('../scratch/teaching_verified.json', 'utf8');
+const verified = fs.readFileSync('../artifacts/teaching_verified.json', 'utf8');
 const game = JSON.parse(verified);
 const original = new Chess();
 original.loadPgn(pgn);
@@ -45,7 +46,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert.ok(await page.$eval('[data-testid="coach-panel"]', element => element.getBoundingClientRect().right <= innerWidth + 1));
   }
-  await page.screenshot({ path: '../scratch/teaching-six.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/teaching-six.png', fullPage: true });
   await page.click('.coach-details summary');
   assert.match(await page.$eval('[data-testid="coaching-lesson"]', element => element.textContent), /pawn.*enemy knight squares/);
   await click('Compare your line');
@@ -80,6 +81,6 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: move-six cause/alternative, collapsed lesson, five review viewport sizes, played-line comparison, legal countercapture, full-game PGN preserved.');
 } catch (error) {
-  await page.screenshot({ path: '../scratch/teaching-debug.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/teaching-debug.png', fullPage: true });
   throw error;
 } finally { await browser.close(); }

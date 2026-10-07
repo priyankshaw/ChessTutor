@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   RotateCcw, Sliders, FolderOpen, RefreshCw, Volume2, VolumeX, 
   ChevronLeft, ChevronRight, Play, Palette, AlertCircle, Home,
@@ -16,14 +16,19 @@ import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import KingLogo from './components/KingLogo';
 import PlayerBar from './components/PlayerBar';
-import OpeningExplorer from './components/OpeningExplorer';
-import PlayVsAI from './components/PlayVsAI';
 import PgnActions from './components/PgnActions';
 import useResponsiveBoard from './hooks/useResponsiveBoard';
 import useWorkspaceNavigation, { useWorkspaceState } from './hooks/useWorkspaceNavigation';
 import { calculateMaterial } from './utils/material';
 import { soundFx } from './utils/sound';
 import { API_BASE } from './config';
+
+const OpeningExplorer = lazy(() => import('./components/OpeningExplorer'));
+const PlayVsAI = lazy(() => import('./components/PlayVsAI'));
+
+function WorkspaceLoading() {
+  return <div role="status" className="p-6 text-sm text-gray-400">Loading workspace…</div>;
+}
 
 const DEFAULT_SETTINGS = {
   depth: 16,
@@ -1299,6 +1304,7 @@ export default function App() {
         {/* Right Column: Tabbed Chess.com Review & Analysis Suite */}
         <div className="workspace-panel min-w-0 flex flex-col space-y-3">
           {isExplorerMode ? (
+            <Suspense fallback={<WorkspaceLoading />}>
             <OpeningExplorer
               moves={explorerMoves}
               index={explorerIndex}
@@ -1314,6 +1320,7 @@ export default function App() {
               onLeaveMove={() => setPreviewArrows([])}
               onClose={goHome}
             />
+            </Suspense>
           ) : gameData ? (
             <>
               <PgnActions gameData={gameData} variation={activeVariation} />
@@ -1439,7 +1446,9 @@ export default function App() {
       )}
 
       {hasAiWorkspace && <div hidden={!isAiMode} className="ai-workspace">
+        <Suspense fallback={<WorkspaceLoading />}>
         <PlayVsAI settings={settings} boardSize={boardSize} onResize={handleResizeBoard} onReview={analyzePgn} flipped={isFlipped} onSetFlipped={setIsFlipped} onClose={goHome} />
+        </Suspense>
       </div>}
 
       {/* Modals */}

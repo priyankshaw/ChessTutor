@@ -1,7 +1,7 @@
 """Complete a short move effect with one verified purpose, never a defence list."""
 import chess
 
-from .move_evidence import attacks, concise_effect, defense_changes, guards, joined, major_fork_targets, short_piece
+from .move_evidence import attacks, concise_effect, defense_changes, guards, immediate_recapture, joined, king_flight, major_fork_targets, promotion_purpose, short_piece, useful_defense
 
 
 def move_label(board, san):
@@ -19,6 +19,9 @@ def capture_purpose(before, move, after, reply_info=None):
     recapture = last and previous.is_capture(last) and last.to_square == move.to_square
     if major_fork_targets(after, move.to_square):
         return concise_effect(before, move)
+    reply = immediate_recapture(before, move, reply_info)
+    if reply and mover.piece_type == victim.piece_type == chess.QUEEN:
+        return concise_effect(before, move, reply_info)
     if recapture:
         if last.promotion:
             return f"Removes the promoted {chess.piece_name(victim.piece_type)} on {chess.square_name(captured_square)}."
@@ -193,7 +196,7 @@ def complete_effect(before, move, short_text=None, reply_info=None):
     if after.is_game_over() or move.promotion:
         return {'text': short}
     # Extra detail must never replace a verified mate or capture warning.
-    if short.startswith(('Allows ', 'Removes ')) or ' can capture this ' in short:
+    if short.startswith(('Allows ', 'Removes ', 'Offers a ', 'Pins ')) or ' can capture this ' in short:
         return {'text': short}
     if before.is_check() and not after.is_check():
         checkers = list(before.checkers())
@@ -231,6 +234,12 @@ def complete_effect(before, move, short_text=None, reply_info=None):
     # defence or a hypothetical capture after the opponent's reply.
     if after.is_check():
         return {'text': concise_effect(before, move, reply_info)}
+    promotion = promotion_purpose(before, move)
+    if promotion:
+        return {'text': promotion}
+    flight = king_flight(before, move)
+    if flight:
+        return {'text': flight['text']}
     if mover.piece_type == chess.PAWN and chess.square_file(move.from_square) in (1, 6) and abs(move.to_square - move.from_square) == 8:
         rank = 0 if mover.color else 7
         bishop_file = 2 if chess.square_file(move.from_square) == 1 else 5
@@ -257,6 +266,9 @@ def complete_effect(before, move, short_text=None, reply_info=None):
     plan = prevention_purpose(before, move) if mover.piece_type == chess.PAWN and chess.square_file(move.from_square) in (0, 1, 6, 7) else None
     if plan:
         return plan
+    defense = useful_defense(before, after, move)
+    if defense:
+        return {'text': defense}
     targets = [square for square in attacks(after, move.to_square)
                if after.piece_at(square) and after.piece_at(square).color != mover.color
                and after.piece_at(square).piece_type != chess.KING]
@@ -318,6 +330,9 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
     """Keep short and complete forms together so the setting switches instantly."""
     evidence = []
     teaching = explanation.get('teaching', {})
+    from .teaching import legal_line
+    best_line = legal_line(before, best_info)
+    best_reply = {'move_uci': best_line[1]['move'].uci(), 'pv_san': [step['san'] for step in best_line[1:]]} if len(best_line) > 1 else None
     has_cause = bool(teaching.get('theme') and teaching['theme'] != 'Compare plans')
     for field, candidate, info in [('why_played', move, reply_info),
                                   ('why_best', None, None)]:
@@ -326,6 +341,7 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
                 candidate = chess.Move.from_uci((best_info or {}).get('move_uci', ''))
             except (ValueError, TypeError):
                 candidate = None
+            info = best_reply
         if not candidate or candidate not in before.legal_moves:
             explanation[f'complete_{field}'] = explanation[field]
             continue
@@ -338,7 +354,7 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
             else:
                 combined = explanation[field] + ' ' + result['purpose_note']
                 result['text'] = combined if len(combined.split()) <= 40 else explanation[field]
-        elif has_cause or explanation[field].startswith(('Engine reply:', 'The engine line', 'In the engine line')):
+        elif has_cause or (field == 'why_best' and teaching.get('best_contingency')) or explanation[field].startswith(('Engine reply:', 'The engine line', 'In the engine line')):
             result = {'text': explanation[field]}
         explanation[f'complete_{field}'] = result['text']
         if result.get('line'):
@@ -354,10 +370,13 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
     explanation['complete_evidence'] = evidence
     after = before.copy()
     after.push(move)
-    for origin, steps in [(before, explanation.get('best_steps', [])), (after, explanation.get('refutation_steps', []))]:
+    for origin, steps, info in [(before, explanation.get('best_steps', []), best_info),
+                                (after, explanation.get('refutation_steps', []), reply_info)]:
         replay = origin.copy()
-        for step in steps:
+        full_line = legal_line(origin, info)
+        for index, step in enumerate(steps):
             step_move = replay.parse_san(step['san'])
-            step['complete_text'] = complete_effect(replay, step_move, step['text'])['text']
+            next_info = {'move_uci': full_line[index + 1]['move'].uci()} if index + 1 < len(full_line) else None
+            step['complete_text'] = complete_effect(replay, step_move, step['text'], next_info)['text']
             replay.push(step_move)
     return explanation

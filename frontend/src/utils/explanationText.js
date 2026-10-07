@@ -67,7 +67,7 @@ export function explanationInWords(text, enabled = false) {
       const name = PIECES[piece] || (origin && capture ? `${origin}-pawn` : 'pawn');
       const owner = black ? `Black's ${name}` : `the ${name}`;
       // "Bg5 clears c1" reads as "Moving the bishop to g5 clears c1".
-      if (/^\s+(?:attacks|defends|clears|keeps|removes|opens|develops|makes|controls|reinforces|avoids|adds|puts|takes|prepares|allows|leaves|offers|moves)\b/i.test(after)
+      if (/^\s+(?:attacks|defends|clears|keeps|removes|opens|develops|makes|controls|reinforces|avoids|adds|puts|takes|recovers|wins|trades|recaptures|completes|prepares|allows|leaves|offers|moves)\b/i.test(after)
           && !promotion && !check) {
         const action = capture ? `capturing on ${destination} with ${owner}` : `moving ${owner} to ${destination}`;
         return startOfSentence ? action[0].toUpperCase() + action.slice(1) : action;

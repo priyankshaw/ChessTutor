@@ -34,18 +34,8 @@ coverage/
 *.pid
 /logs/
 
-# Generated audit output; keep scripts and regression input fixtures
-/frontend_capture.png
-/scratch/*.png
-/scratch/*_verified.json
-/scratch/*_preview.json
-/scratch/*_before.json
-/scratch/*_latest_response.json
-/scratch/*_audit.json
-/scratch/*_audit.md
-/scratch/priyank_profile_games.json
-/scratch/profile_audit_selection.json
-/scratch/profile_game_*.pgn
+# Generated audit output; source and fixtures live in tools/ and backend/tests/
+/artifacts/
 
 # Editor and operating-system files
 .idea/

@@ -1,6 +1,7 @@
 """Check the disputed recapture from the position before Black's seventh move."""
 import json
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 
 import chess
 import chess.engine
@@ -38,17 +39,6 @@ try:
     assert chess.H7 in best.attacks(chess.F6)
     best.push_san('e4')
     best.push_san('dxe4')
-    Path('scratch/recapture_choice_verified.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
-    profile = json.loads(Path('scratch/priyank_profile_games.json').read_text(encoding='utf-8-sig'))
-    selected = [game for game in profile['games'] if game['id'] != '184806568074'][:2]
-    for index, online in enumerate(selected, 1):
-        target = Path(f'scratch/profile_game_{index}.pgn')
-        target.write_text(online['pgn'], encoding='utf-8')
-        with target.open() as source:
-            downloaded = chess.pgn.read_game(source)
-        assert not downloaded.errors
-        assert 'priyankshaw8' in (downloaded.headers.get('White', '').lower(), downloaded.headers.get('Black', '').lower())
-        print('Additional game:', online['id'], downloaded.headers['White'], 'vs', downloaded.headers['Black'], len(list(downloaded.mainline_moves())), 'plies')
-    Path('scratch/profile_audit_selection.json').write_text(json.dumps(selected), encoding='utf-8')
+    (ARTIFACT_DIR / 'recapture_choice_verified.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
 finally:
     engine.quit()

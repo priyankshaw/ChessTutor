@@ -1,5 +1,5 @@
 import chess
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, Optional, Any
 
 PIECE_VALUES = {
     chess.PAWN: 100,
@@ -21,91 +21,6 @@ PIECE_NAMES = {
 
 def square_name(sq: chess.Square) -> str:
     return chess.square_name(sq)
-
-def get_hanging_pieces(board: chess.Board, color: chess.Color) -> List[Dict[str, Any]]:
-    """Detects hanging (unprotected or under-defended) pieces for a given color."""
-    hanging = []
-    enemy = not color
-    for sq in chess.SQUARES:
-        piece = board.piece_at(sq)
-        if piece and piece.color == color and piece.piece_type != chess.KING:
-            attackers = list(board.attackers(enemy, sq))
-            if attackers:
-                defenders = list(board.attackers(color, sq))
-                val = PIECE_VALUES[piece.piece_type]
-                min_attacker_val = min(PIECE_VALUES[board.piece_at(a).piece_type] for a in attackers if board.piece_at(a))
-                
-                if len(defenders) == 0:
-                    hanging.append({
-                        "square": square_name(sq),
-                        "piece": PIECE_NAMES[piece.piece_type],
-                        "value": val,
-                        "reason": "unprotected",
-                        "attacker": PIECE_NAMES[board.piece_at(attackers[0]).piece_type],
-                        "attacker_square": square_name(attackers[0])
-                    })
-                elif min_attacker_val < val:
-                    hanging.append({
-                        "square": square_name(sq),
-                        "piece": PIECE_NAMES[piece.piece_type],
-                        "value": val,
-                        "reason": f"attacked by a lower value {PIECE_NAMES[board.piece_at(attackers[0]).piece_type]}",
-                        "attacker": PIECE_NAMES[board.piece_at(attackers[0]).piece_type],
-                        "attacker_square": square_name(attackers[0])
-                    })
-                elif len(attackers) > len(defenders):
-                    hanging.append({
-                        "square": square_name(sq),
-                        "piece": PIECE_NAMES[piece.piece_type],
-                        "value": val,
-                        "reason": "under-defended",
-                        "attacker": PIECE_NAMES[board.piece_at(attackers[0]).piece_type],
-                        "attacker_square": square_name(attackers[0])
-                    })
-    return hanging
-
-def find_forks(board: chess.Board, color: chess.Color) -> List[Dict[str, Any]]:
-    """Detects if color has any pieces executing a double attack (fork)."""
-    forks = []
-    enemy = not color
-    for sq in chess.SQUARES:
-        piece = board.piece_at(sq)
-        if piece and piece.color == color:
-            attacks = board.attacks(sq)
-            targets = []
-            for target_sq in attacks:
-                target_piece = board.piece_at(target_sq)
-                if target_piece and target_piece.color == enemy:
-                    t_val = PIECE_VALUES[target_piece.piece_type]
-                    my_val = PIECE_VALUES[piece.piece_type]
-                    if target_piece.piece_type == chess.KING or t_val >= my_val or len(board.attackers(enemy, target_sq)) == 0:
-                        targets.append({
-                            "square": square_name(target_sq),
-                            "piece": PIECE_NAMES[target_piece.piece_type],
-                            "is_king": target_piece.piece_type == chess.KING
-                        })
-            if len(targets) >= 2:
-                forks.append({
-                    "forking_piece": PIECE_NAMES[piece.piece_type],
-                    "square": square_name(sq),
-                    "targets": targets
-                })
-    return forks
-
-def find_pins(board: chess.Board, color: chess.Color) -> List[Dict[str, Any]]:
-    """Finds pins on color's pieces created by opponent."""
-    pins = []
-    enemy = not color
-    for sq in chess.SQUARES:
-        piece = board.piece_at(sq)
-        if piece and piece.color == color and piece.piece_type != chess.KING:
-            if board.is_pinned(color, sq):
-                pins.append({
-                    "pinned_piece": PIECE_NAMES[piece.piece_type],
-                    "square": square_name(sq),
-                    "pinned_to": "king"
-                })
-    return pins
 
 def is_recapture(before_board: chess.Board, move: chess.Move) -> bool:
     """Checks if move is an immediate recapture on the square the opponent just captured on."""

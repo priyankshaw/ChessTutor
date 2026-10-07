@@ -17,25 +17,11 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const assert = require('assert');
 
-// Resolve puppeteer-core whether run from root or frontend/
-let puppeteer;
-try {
-  puppeteer = require('puppeteer-core');
-} catch (e) {
-  try {
-    puppeteer = require(path.resolve(__dirname, '../node_modules/puppeteer-core'));
-  } catch (e2) {
-    puppeteer = require(path.resolve(__dirname, '../../frontend/node_modules/puppeteer-core'));
-  }
-}
+const puppeteer = require('puppeteer-core');
 
 const CHROME_PATH = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const DEFAULT_URL = process.env.APP_URL || 'http://localhost:5173';
-
-// 11 Test Games JSON path
-const TEST_GAMES_PATH = path.resolve(__dirname, '../../scratch/test_games.json');
 
 /**
  * Check if a URL is reachable

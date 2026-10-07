@@ -2,6 +2,7 @@
 import io
 import json
 from pathlib import Path
+from tools.paths import ARTIFACT_DIR
 
 import chess
 import chess.pgn
@@ -9,7 +10,7 @@ import httpx
 
 from backend.engine.move_evidence import attacks
 
-games = json.loads(Path('scratch/profile_audit_selection.json').read_text(encoding='utf-8'))
+games = json.loads((ARTIFACT_DIR / 'profile_audit_selection.json').read_text(encoding='utf-8'))
 report = ['# PriyankShaw8 public-game explanation audit', '',
           'Source: Chess.com public API, through the existing ChessTutor profile importer. Both games analyzed with native Stockfish at depth 16.', '',
           'Every ply replayed from its legal starting position. Short/complete summaries, legal continuations, illustrative plans, and evaluation-based severity checked.', '']
@@ -66,7 +67,7 @@ for game_index, metadata in enumerate(games, 1):
             assert not any(candidate.to_square == reply.to_square and replay.is_capture(candidate) for candidate in replay.legal_moves)
         label = f"{position['move_number']}{'.' if position['color'] == 'white' else '...'}{position['san']}"
         report.append(f"| {label} | {rating['name']} | {explanation['complete_why_played']} | {position['best_move']['san']}: {explanation['complete_why_best']} |")
-    Path(f'scratch/profile_game_{game_index}_verified.json').write_text(json.dumps(data), encoding='utf-8')
+    (ARTIFACT_DIR / f'profile_game_{game_index}_verified.json').write_text(json.dumps(data), encoding='utf-8')
     if game_index == 1:
         fork = data['positions'][20]['explanation']
         assert 'forks the queen on d8 and rook on f8' in fork['complete_why_played']
@@ -80,5 +81,5 @@ for game_index, metadata in enumerate(games, 1):
     report.append('')
     total += len(moves)
     print(f"PASS: {metadata['id']}, {len(moves)} plies", flush=True)
-Path('scratch/profile_explanation_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
+(ARTIFACT_DIR / 'profile_explanation_audit.md').write_text('\n'.join(report) + '\n', encoding='utf-8')
 print(f'PASS: two additional games, all {total} plies, legal board states/lines, concise explanations, and evaluation-based severity.')

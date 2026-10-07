@@ -164,6 +164,139 @@ def major_fork_targets(board, square):
     return sorted(targets, key=lambda target: (-board.piece_at(target).piece_type, target)) if len(targets) >= 2 else []
 
 
+def immediate_recapture(before, move, reply_info):
+    after = before.copy()
+    after.push(move)
+    try:
+        reply = chess.Move.from_uci((reply_info or {}).get('move_uci', ''))
+    except (ValueError, TypeError):
+        return None
+    if reply in after.legal_moves and reply.to_square == move.to_square and after.is_capture(reply):
+        return reply
+    return None
+
+
+def promotion_purpose(before, move):
+    """Explain a legal promotion defence or progress of a passed pawn."""
+    mover = before.piece_at(move.from_square)
+    after = before.copy()
+    after.push(move)
+    direction = 8 if mover.color else -8
+    opponent = not mover.color
+    for pawn in sorted(after.pieces(chess.PAWN, opponent)):
+        if chess.square_rank(pawn) != (6 if opponent else 1):
+            continue
+        landing = pawn + (8 if opponent else -8)
+        if landing == move.to_square and mover.piece_type != chess.PAWN:
+            return f"Blocks the pawn on {chess.square_name(pawn)} from promoting on {chess.square_name(landing)}."
+        promote = chess.Move(pawn, landing, promotion=chess.QUEEN)
+        if promote not in after.legal_moves or landing not in attacks(after, move.to_square):
+            continue
+        if landing in attacks(before, move.from_square):
+            continue
+        promoted = after.copy()
+        promoted.push(promote)
+        capture = chess.Move(move.to_square, landing)
+        if capture in promoted.legal_moves and promoted.is_capture(capture):
+            return f"Guards {chess.square_name(landing)} against promotion; {after.san(promote)} can be answered with {promoted.san(capture)}."
+    if mover.piece_type != chess.PAWN or before.is_capture(move):
+        return None
+    # A friendly pawn in front blocks this pawn's own route to promotion.
+    ahead = [square for square in chess.SQUARES
+             if chess.square_file(square) == chess.square_file(move.to_square)
+             and (square - move.to_square) * direction > 0]
+    if any(after.piece_at(square) == chess.Piece(chess.PAWN, mover.color) for square in ahead):
+        return None
+    rivals = [square for square in after.pieces(chess.PAWN, opponent)
+              if abs(chess.square_file(square) - chess.square_file(move.to_square)) <= 1
+              and (chess.square_rank(square) - chess.square_rank(move.to_square)) * direction > 0]
+    advanced_ranks = (4, 5, 6) if mover.color else (1, 2, 3)
+    if rivals or chess.square_rank(move.to_square) not in advanced_ranks:
+        return None
+    promotion_square = chess.square(chess.square_file(move.to_square), 7 if mover.color else 0)
+    return f"Advances the passed {chess.square_name(move.to_square)[0]}-pawn toward promotion on {chess.square_name(promotion_square)}."
+
+
+def king_flight(before, move):
+    """Prove that a pawn move supplies a new legal king escape against check."""
+    pawn = before.piece_at(move.from_square)
+    king = before.king(before.turn)
+    if (pawn.piece_type != chess.PAWN or before.is_capture(move) or before.is_check()
+            or chess.square_file(king) not in (1, 2, 6, 7)
+            or chess.square_distance(king, move.from_square) != 1):
+        return None
+    after = before.copy()
+    after.push(move)
+    escape = chess.Move(king, move.from_square)
+    original = before.copy()
+    original.turn = after.turn
+    for check in sorted(after.legal_moves, key=lambda candidate: candidate.uci()):
+        if not after.gives_check(check) or check not in original.legal_moves or not original.gives_check(check):
+            continue
+        checked = after.copy()
+        checked.push(check)
+        old_checked = original.copy()
+        old_checked.push(check)
+        if escape in checked.legal_moves and escape not in old_checked.legal_moves:
+            return {'text': f"Creates {chess.square_name(move.from_square)} as an escape square for your king against {after.san(check)}.",
+                    'line': [before.san(move), after.san(check), checked.san(escape)], 'label': 'Test the king escape'}
+    return None
+
+
+def pawn_exchange_structure(before, move, reply_info):
+    """Name a pawn weakness created by a verified, fair minor-piece exchange."""
+    mover = before.piece_at(move.from_square)
+    victim = before.piece_at(move.to_square)
+    if not victim or {mover.piece_type, victim.piece_type} != {chess.BISHOP, chess.KNIGHT}:
+        return None
+    after = before.copy()
+    after.push(move)
+    reply = immediate_recapture(before, move, reply_info)
+    if not reply:
+        return None
+    pawn = after.piece_at(reply.from_square)
+    if pawn.piece_type != chess.PAWN:
+        return None
+    reply_san = after.san(reply)
+    after.push(reply)
+    pawns = sorted(after.pieces(chess.PAWN, pawn.color) & chess.SquareSet(chess.BB_FILES[chess.square_file(reply.to_square)]))
+    if len(pawns) < 2:
+        return None
+    # Name the recapturing pawn and its nearest same-file neighbour even if the
+    # position already contained several pawns on this file.
+    neighbour = min((square for square in pawns if square != reply.to_square), key=lambda square: abs(square - reply.to_square))
+    pawns = sorted([reply.to_square, neighbour])
+    side = 'White' if pawn.color else 'Black'
+    squares = joined(chess.square_name(square) for square in pawns)
+    return (f"Trades a {chess.piece_name(mover.piece_type)} for a {chess.piece_name(victim.piece_type)}"
+            f"{' with check' if before.gives_check(move) else ''}; after {reply_san}, "
+            f"{side}'s doubled pawns on {squares} cannot defend each other.")
+
+
+def useful_defense(before, after, move):
+    """An attacked pawn matters more than a harmless attack on a defended pawn."""
+    mover = before.piece_at(move.from_square)
+    targets = [sq for sq in attacks(after, move.to_square)
+               if after.piece_at(sq) and after.piece_at(sq).color != mover.color
+               and after.piece_at(sq).piece_type != chess.KING]
+    if any(after.piece_at(sq).piece_type != chess.PAWN or not guards(after, not mover.color, sq) for sq in targets):
+        return None
+    candidates = []
+    for change in defense_changes(before, after, mover.color):
+        if not change['gained'] or not change['attackers']:
+            continue
+        captures = [chess.Move(origin, change['square']) for origin in change['attackers']]
+        captures = [capture for capture in captures if capture in after.legal_moves and after.is_capture(capture)]
+        if captures:
+            attacker = min(captures, key=lambda capture: after.piece_at(capture.from_square).piece_type).from_square
+            candidates.append((change['square'] not in attacks(after, move.to_square),
+                               len(guards(before, mover.color, change['square'])), change['square'], attacker))
+    if not candidates:
+        return None
+    _, _, target, attacker = min(candidates)
+    return f"Adds a defender to your {short_piece(after, target)} against the opponent's {short_piece(after, attacker)}."
+
+
 def concise_effect(before, move, reply_info=None):
     """Pick one useful consequence, rather than narrating every changed attack."""
     after = before.copy()
@@ -207,6 +340,12 @@ def concise_effect(before, move, reply_info=None):
         fork = major_fork_targets(after, move.to_square)
         if fork:
             return f"Takes the {short_piece(before, captured)} and forks the {short_piece(after, fork[0])} and {short_piece(after, fork[1])}{', with check' if after.is_check() else ''}."
+        structure = pawn_exchange_structure(before, move, reply_info)
+        if structure:
+            return structure
+        recapture = immediate_recapture(before, move, reply_info)
+        if recapture and mover.piece_type == before.piece_at(captured).piece_type == chess.QUEEN:
+            return f"Exchanges queens on {destination} if {side(not mover.color)} replies {after.san(recapture)}."
         return f"Takes the {short_piece(before, captured)}{' en passant' if before.is_en_passant(move) else ''}{', with check' if after.is_check() else ''}."
     if after.is_check():
         targets = sorted((square for square, piece in after.piece_map().items()
@@ -223,11 +362,42 @@ def concise_effect(before, move, reply_info=None):
         return f"Checks the king on {chess.square_name(after.king(after.turn))}."
     # A capture of the moved piece is worth mentioning, without assuming it loses material.
     if reply and after.is_capture(reply) and reply.to_square == move.to_square:
+        recaptured = after.copy()
+        recaptured.push(reply)
+        recaptures = [candidate for candidate in recaptured.legal_moves
+                      if candidate.to_square == move.to_square and recaptured.is_capture(candidate)]
+        if mover.piece_type == after.piece_at(reply.from_square).piece_type and recaptures:
+            return f"Offers a {name} exchange on {destination}; {after.san(reply)} can be answered with {recaptured.san(recaptures[0])}."
         return f"{after.san(reply)} can capture this {name} on {destination}."
+    promotion = promotion_purpose(before, move) if not after.is_check() else None
+    if promotion:
+        return promotion
+    flight = king_flight(before, move) if not after.is_check() else None
+    if flight:
+        return flight['text']
+    if mover.piece_type == chess.PAWN and after.is_pinned(mover.color, move.to_square):
+        pin = exposed_line(after, move.to_square)
+        if pin and pin['target'] == after.king(mover.color):
+            targets = [square for square in after.attacks(move.to_square)
+                       if after.piece_at(square) and after.piece_at(square).color != mover.color]
+            if targets:
+                target = max(targets, key=lambda square: after.piece_at(square).piece_type)
+                return f"Cannot capture the {short_piece(after, target)} yet: moving the {destination[0]}-pawn would expose your king to the {short_piece(after, pin['attacker'])}."
+            return f"Advances the {destination[0]}-pawn while blocking the {short_piece(after, pin['attacker'])} from checking your king."
+    defense = useful_defense(before, after, move) if not after.is_check() else None
+    if defense:
+        return defense
     targets = [sq for sq in attacks(after, move.to_square)
                if after.piece_at(sq) and after.piece_at(sq).color != mover.color
                and after.piece_at(sq).piece_type != chess.KING]
     targets.sort(key=lambda sq: (-after.piece_at(sq).piece_type, sq))
+    if not after.is_check() and mover.piece_type in (chess.BISHOP, chess.ROOK, chess.QUEEN):
+        for target in targets:
+            pin = exposed_line(after, target)
+            if pin and pin['attacker'] == move.to_square:
+                protected = after.piece_at(pin['target'])
+                return (f"Pins the {short_piece(after, target)} to the {short_piece(after, pin['target'])}; "
+                        f"leaving that line would expose the {chess.piece_name(protected.piece_type)}.")
     home_rank = 0 if mover.color else 7
     developing = mover.piece_type in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(move.from_square) == home_rank
     if targets:

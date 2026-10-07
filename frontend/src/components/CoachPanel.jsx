@@ -85,7 +85,7 @@ export default function CoachPanel({ currentPosition, nextPlayedPosition, comple
             <button className="coach-link" onClick={() => onPreviewLine?.(teaching.played_line || [san, ...replySteps.map(step => step.san)], 'played')}>Compare your line <ChevronRight size={14} /></button>
           </div>}
           {teaching.evidence?.length > 0 && <ul className="space-y-2 text-xs text-gray-400 leading-relaxed">{teaching.evidence.map((evidence, index) => <li key={index}>{readable(evidence)}</li>)}</ul>}
-          {teaching.comparison_line?.length > 0 && <button className="coach-link" onClick={() => onPreviewLine?.(teaching.comparison_line, 'proof')}>Test the countercapture <ChevronRight size={14} /></button>}
+          {teaching.comparison_line?.length > 0 && <button className="coach-link" onClick={() => onPreviewLine?.(teaching.comparison_line, 'proof')}>{teaching.comparison_label || 'Test the countercapture'} <ChevronRight size={14} /></button>}
           {completeExplanation && explanation.complete_evidence?.map((idea, index) => <div className="space-y-2" key={index}>
             <p className="text-xs leading-relaxed text-gray-400">{readable(idea.text)}</p>
             <button className="coach-link" onClick={() => onPreviewLine?.(idea.line, 'purpose')}>Test {readable(idea.label)} <ChevronRight size={14} /></button>

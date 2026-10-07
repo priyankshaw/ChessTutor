@@ -9,7 +9,7 @@ ChessTutor employs an **opaque-box, requirement-driven testing methodology** des
 ### Principles:
 1. **Opaque-Box & Requirement-Driven**: Tests assert on observable inputs, outputs, invariants, and interface contracts rather than internal implementation details. If internal algorithms are refactored, tests should remain stable while detecting any functional regression.
 2. **Authoritative Ground-Truth Anchoring**: Expected classifications, accuracy scores, and performance ratings are anchored directly to real, empirical Chess.com Game Review outputs from verified games (`ORIGINAL_REQUEST.md`).
-3. **Deterministic & Network-Independent**: All benchmark test games are serialized with complete PGNs and assertions in `scratch/test_games.json`. Tests execute offline without network requests, API rate limits, or external dependencies.
+3. **Deterministic & Network-Independent**: All benchmark test games are serialized with complete PGNs and assertions in `backend/tests/data/benchmark_games.json`. Tests execute offline without network requests, API rate limits, or external dependencies.
 4. **Multi-Perspective Verification**: The system is validated from both algorithmic correctness (engine CLI benchmarks) and user-facing presentation (live headless browser rendering).
 
 ---
@@ -24,7 +24,7 @@ The test suite is structured into four distinct tiers, progressing from algorith
 │  (Puppeteer, DOM Inspection, Eval Bar Stability, UI Dials)  │
 ├─────────────────────────────────────────────────────────────┤
 │  Tier 3: 11 Ground Truth Benchmark Regression Suite          │
-│  (scratch/benchmark_11_games.py, 11 Games, Elo Bands)       │
+│  (tools/benchmark_11_games.py, 11 Games, Elo Bands)       │
 ├─────────────────────────────────────────────────────────────┤
 │  Tier 2: Service Contracts & Data Pipeline Integration       │
 │  (GameAnalyzer, white_mate Normalization, Elo Extraction)   │
@@ -54,12 +54,12 @@ The test suite is structured into four distinct tiers, progressing from algorith
   - Passes ratings to `estimate_performance_rating` to anchor performance estimation.
 
 ### Tier 3: 11 Ground Truth Benchmark Regression Suite
-- **Dataset (`scratch/test_games.json`)**:
+- **Dataset (`backend/tests/data/benchmark_games.json`)**:
   - 11 complete games representing 4 rating bands:
     1. Beginner / Novice (370–520 Elo): Games 6, 7, 8
     2. Intermediate / Club (750–930 Elo): Games 1, 2, 3, 11
     3. Grandmaster / Super GM (3000–3400+ Elo): Games 4, 5, 9, 10
-- **Regression Runner (`scratch/benchmark_11_games.py`)**:
+- **Regression Runner (`tools/benchmark_11_games.py`)**:
   - Executes full game reviews using local Stockfish 19 NNUE.
   - Asserts on specific critical moves, rating ranges, accuracy ranges, and overall classification agreement.
 
@@ -99,16 +99,16 @@ The test suite is structured into four distinct tiers, progressing from algorith
 
 ```powershell
 # Run full benchmark across all 11 games (default depth 14)
-python scratch/benchmark_11_games.py
+python tools/benchmark_11_games.py
 
 # Run quick benchmark with reduced depth for fast smoke-testing
-python scratch/benchmark_11_games.py --fast
+python tools/benchmark_11_games.py --fast
 
 # Run benchmark on a single game
-python scratch/benchmark_11_games.py --game game_4
+python tools/benchmark_11_games.py --game game_4
 
 # Run with custom depth and verbose move-by-move output
-python scratch/benchmark_11_games.py --game game_1 --depth 16 --verbose
+python tools/benchmark_11_games.py --game game_1 --depth 16 --verbose
 ```
 
 ### Running Tier 4: Headless Browser E2E Test

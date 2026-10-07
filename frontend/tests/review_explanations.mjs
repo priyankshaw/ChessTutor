@@ -1,9 +1,10 @@
+import './artifacts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 import { Chess } from 'chess.js';
 
-const verified = fs.readFileSync('../scratch/review_verified.json', 'utf8');
+const verified = fs.readFileSync('../artifacts/review_verified.json', 'utf8');
 const pgn = fs.readFileSync('../backend/tests/data/ai_review.pgn', 'utf8');
 const original = new Chess();
 original.loadPgn(pgn);
@@ -22,7 +23,7 @@ await page.setRequestInterception(true);
 page.on('request', request => {
   if (request.url().endsWith('/api/analyze')) {
     assert.equal(JSON.parse(request.postData()).pgn, pgn);
-    // This is the real response saved by scratch/verify_review.py, avoiding a second full search.
+    // This is the real response saved by tools/verify_review.py, avoiding a second full search.
     return request.respond({ status: 200, contentType: 'application/json', body: verified });
   }
   return request.continue();
@@ -92,7 +93,7 @@ try {
     assert.ok(Math.abs(layout.board.width - layout.board.height) < 1);
     assert.ok(layout.coachRight <= width + 1 && layout.scrollWidth <= width + 1, `Review fits ${width}px`);
   }
-  await page.screenshot({ path: '../scratch/review-specific.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/review-specific.png', fullPage: true });
 
   // Create an alternative 28...Qxd4 and export it without replacing the game PGN.
   await page.click('[data-square="d5"]');
@@ -113,7 +114,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: short Nc3/Nd2/Rc1 coaching, collapsed details, persistent review/live history, engine-line stepping, full-game copy, variation copy, clipboard fallback.');
 } catch (error) {
-  await page.screenshot({ path: '../scratch/review-debug.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/review-debug.png', fullPage: true });
   console.log(await page.evaluate(() => document.body.textContent.slice(-1600)));
   throw error;
 } finally { await browser.close(); }

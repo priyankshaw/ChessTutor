@@ -8,7 +8,7 @@ Run commands from the project root unless a section states otherwise. Install Py
 .\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
 ```
 
-The suite covers legal computer play, move classification, concrete board evidence, short and complete explanations, recapture context, promotions, forks, mate defence, and mirrored positions. Some tests launch the bundled Stockfish engine.
+The suite covers legal computer play, move classification, concrete board evidence, short and complete explanations, recapture context, promotions, forks, mate defence, and mirrored positions. Review regressions distinguish castling from blocked development, explain a queen's pawn countercapture, and count material through a complete queen exchange. Some tests launch the bundled Stockfish engine.
 
 ## Frontend checks
 
@@ -26,15 +26,17 @@ Lint is scoped to `src` and `tests`. Review warnings separately from errors; a s
 
 Build the frontend and start the backend on **http://127.0.0.1:8000** before running these audits. Keep API analysis jobs sequential because they share the review engine.
 
+Audit scripts live in `tools/`; generated responses, reports, and browser screenshots go in `artifacts/`, which is created automatically and ignored by Git. It is safe to delete `artifacts/` when no audit is running. Regenerate the relevant responses before running browser suites that use them. Runtime logs belong in `logs/`.
+
 ```powershell
-.\.venv\Scripts\python.exe -m scratch.audit_feedback
-.\.venv\Scripts\python.exe -m scratch.audit_readability
+.\.venv\Scripts\python.exe -m tools.audit_feedback
+.\.venv\Scripts\python.exe -m tools.audit_readability
 ```
 
 | Audit | PGN fixture | Generated analysis | Report |
 | --- | --- | --- | --- |
-| `audit_feedback` | `backend/tests/data/stockfish_1800_review.pgn` | `scratch/teaching_verified.json` | `scratch/feedback_audit.md` |
-| `audit_readability` | `backend/tests/data/ragozin_beginner_review.pgn` | `scratch/ragozin_verified.json` | `scratch/ragozin_readability_audit.md` |
+| `audit_feedback` | `backend/tests/data/stockfish_1800_review.pgn` | `artifacts/teaching_verified.json` | `artifacts/feedback_audit.md` |
+| `audit_readability` | `backend/tests/data/ragozin_beginner_review.pgn` | `artifacts/ragozin_verified.json` | `artifacts/ragozin_readability_audit.md` |
 
 These checks replay every position, verify engine and illustrative lines, check explanation length, and exercise known regressions. Rankings and numerical evaluations can vary between searches; a near-equal alternative changing order is not itself a chess-rule failure.
 
@@ -56,23 +58,43 @@ Coverage includes saved preferences, explanation switching, player ownership, le
 
 ## Optional public-profile audit
 
-`scratch/audit_profile_games.py` and `frontend/tests/profile_explanations.mjs` verify two locally selected public games. They require `scratch/profile_audit_selection.json`, an array of two game objects returned by `/api/games/chesscom/{username}`. Each must contain `id`, `url`, `white`, `black`, and `pgn`.
+`tools/audit_profile_games.py` and `frontend/tests/profile_explanations.mjs` verify two locally selected public games. They require `artifacts/profile_audit_selection.json`, an array of two game objects returned by `/api/games/chesscom/{username}`. Each must contain `id`, `url`, `white`, `black`, and `pgn`.
 
 The script's specific assertions refer to the PriyankShaw8 games used for the fork and promotion regressions: `184949714178` and `184806898592`. Backend unit tests retain those regressions independently of downloaded profile data.
 
 With the selection file available:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scratch.audit_profile_games
+.\.venv\Scripts\python.exe -m tools.audit_profile_games
 cd frontend
 node tests/profile_explanations.mjs
 ```
 
-The audit writes two `scratch/profile_game_*_verified.json` responses and `scratch/profile_explanation_audit.md`. Downloaded profile data and generated analysis are local artifacts excluded by `.gitignore`.
+The audit writes two `artifacts/profile_game_*_verified.json` responses and `artifacts/profile_explanation_audit.md`. Downloaded profile data and generated analysis are local artifacts excluded by `.gitignore`.
+
+## Six-game beginner audit
+
+The broader audit includes `backend/tests/data/stockfish_1800_long_review.pgn` and six public PriyankShaw8 games. It replays every move, validates board states and displayed variations, checks severity thresholds, and enforces 30-word short and 40-word complete summaries. Review the generated report for teaching quality as well as automated correctness checks.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.audit_learner_games --fetch-profile
+# Regenerate coaching from saved engine results after explanation-only changes:
+.\.venv\Scripts\python.exe -m tools.audit_learner_games --refresh
+# Rerun the two preserved games against the live API without downloading a profile:
+.\.venv\Scripts\python.exe -m tools.audit_learner_games --fixtures-only
+# Independently search the two screenshot positions with native Stockfish:
+.\.venv\Scripts\python.exe -m tools.verify_new_cases
+cd frontend
+node tests/learner_explanations.mjs
+```
+
+The audit writes `artifacts/learner_*_verified.json` and `artifacts/learner_explanation_audit.md` (`learner_live_audit.md` for the fixture-only run). The browser suite visits every move at desktop and mobile widths, checks short/SAN and complete/piece-name wording, confirms stable card/button positions, and replays/exports the Qb2–Nxc4–Qxb7 illustration without changing the game PGN. All browser responses come from the actual engine audit; downloaded data and generated artifacts stay ignored.
+
+The 2026-10-07 run covered 470 plies across seven games and 940 browser move visits. Independent five-second searches preferred Qb2 and Qb3 over Qd3 and confirmed that Qxb7 compensates for the pawn captured by Nxc4. The audit also checks Bg4's pin when a fresh search selects it instead of Bxc3+. `profile_english_review.pgn` preserves the additional queen-trade regressions without requiring an online profile fetch.
 
 ## Historical calibration benchmarks
 
-`scratch/benchmark_11_games.py`, `scratch/test_games.json`, `TEST_INFRA.md`, and `TEST_READY.md` document earlier calibration work. The historical report should not be used as a current passing result. Run the relevant benchmark again when changing classification or rating behaviour.
+`tools/benchmark_11_games.py`, `backend/tests/data/benchmark_games.json`, `TEST_INFRA.md`, and `TEST_READY.md` document earlier calibration work. The historical report should not be used as a current passing result. Run the relevant benchmark again when changing classification or rating behaviour.
 
 ## Source control
 

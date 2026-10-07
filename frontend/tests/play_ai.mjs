@@ -1,3 +1,4 @@
+import './artifacts.mjs';
 // Run against the rebuilt backend: AI_TEST_URL=http://127.0.0.1:8001 node tests/play_ai.mjs
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
@@ -53,7 +54,7 @@ try {
   assert.equal(await moveCount(), 1, 'AI opens when player chooses Black');
   assert.match(await page.$eval('[data-testid="ai-play"]', el => el.textContent), /Rank #1/);
   await new Promise(resolve => setTimeout(resolve, 300));
-  await page.screenshot({ path: '../scratch/ai-play.png', fullPage: true });
+  await page.screenshot({ path: '../artifacts/ai-play.png', fullPage: true });
   await click('Resign');
   await status('You resigned. 1-0');
 

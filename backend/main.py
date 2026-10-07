@@ -9,11 +9,10 @@ import chess
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from typing import Literal
 
 from .engine.evaluator import StockfishEvaluator
-from .engine.stockfish_manager import ensure_stockfish
 from .services.analyzer import GameAnalyzer
 from .services.game_fetcher import fetch_chesscom_games, fetch_lichess_games
 from .engine.opponent import StockfishOpponent, replay_game
