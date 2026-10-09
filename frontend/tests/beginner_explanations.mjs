@@ -59,9 +59,11 @@ try {
     await settings(complete, names);
     for (const [width, height] of [[1440, 1000], [390, 844], [320, 740]]) {
       await page.setViewport({ width, height });
+      if (width <= 700) await page.click('[aria-label="More options"]');
       await page.$eval('[title="First Move (Up Arrow)"]', button => button.click());
       await page.waitForFunction(() => !document.querySelector('[data-testid="coach-panel"]').dataset.ply);
       await page.$eval('[title="Next Move (Right Arrow)"]', button => button.scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(() => document.querySelector('.workspace-layout').getAnimations().every(animation => animation.playState !== 'running'));
       const anchor = await geometry();
       for (const position of game.positions) {
         await page.mouse.click(anchor.x, anchor.y);
@@ -70,7 +72,7 @@ try {
         assert.equal(await page.$eval('[data-testid="played-summary"] p', element => element.textContent), explanationForSide(explanationInWords(position.explanation[complete ? 'complete_why_played' : 'why_played'], names), position.color));
         if (position.best_move.san !== position.san) {
           assert.equal(await page.$eval('[data-testid="best-summary"] p', element => element.textContent), explanationForSide(explanationInWords(position.explanation[complete ? 'complete_why_best' : 'why_best'], names), position.color));
-          assert.ok(await page.$eval('[data-testid="best-summary"] strong', element => element.textContent) === (names ? moveInWords(position.best_move.san) : position.best_move.san));
+          assert.equal(await page.$eval('[data-testid="best-summary"] strong', element => element.textContent), `${width <= 700 ? 'Best: ' : ''}${names ? moveInWords(position.best_move.san) : position.best_move.san}`);
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       }
@@ -78,6 +80,7 @@ try {
   }
   assert.equal(analysisCalls, 1, 'Wording changes must not repeat engine analysis');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('chesstutor_settings')).usePieceNames), true);
+  await page.setViewport({ width: 1440, height: 1000 });
   await page.click('[aria-label="Copy PGN"]');
   const copied = new Chess();
   copied.loadPgn(await page.evaluate(() => window.copiedPgn));

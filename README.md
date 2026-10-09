@@ -39,6 +39,10 @@ Rated opponents use Stockfish's strength controls. These are approximate engine 
 
 Responsive board sizing, themes, sound controls, keyboard navigation, and Back/Forward navigation support reviewing games on desktop and smaller screens. A live board and opening explorer are also available.
 
+Review advances one move per click with the **>** button, Right Arrow, or Space. Board arrows use consistent colors: blue for the played move, dark green for the engine's best move, and dashed red for a legal capture or check in the engine's reply to an inaccurate move. The red arrow shows a possible tactical reply, which may differ from the reply played in the game.
+
+On phones, game review uses aligned player scores, an original illustrated coach above the board, and fixed move controls. When the engine recommends a different move, swipe the coaching bubble or tap **Best** to compare it with the played move. A move matching the engine recommendation gets one explanation. The mobile summary focuses on player results and move quality, and import forms fit the screen without horizontal scrolling. PGN export, board flipping, and detailed analysis lines are available from the options menu. The desktop review workspace keeps its two-column layout.
+
 ## Quick start
 
 The primary local setup is Windows. You need:
@@ -137,7 +141,7 @@ The application uses **React 19**, **Vite 8**, **Tailwind CSS 4**, **FastAPI**, 
 | --- | --- |
 | Right / Left arrow | Next / previous move |
 | Up / Down arrow | First / last position |
-| Space | Toggle move playback |
+| Space | Next move |
 | F | Flip the board |
 
 ## Scope and limitations

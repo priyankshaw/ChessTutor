@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Upload, FileText, Globe, Search, Play, Loader2 } from 'lucide-react';
+import { X, Upload, FileText, Globe, Search, Loader2 } from 'lucide-react';
 import { API_BASE } from '../config';
 
 export default function ImportModal({
   isOpen,
   onClose,
   onLoadPgn,
-  sampleGames = [],
   initialTab = 'paste'
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -62,25 +61,27 @@ export default function ImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-      <div className="flex flex-col w-full max-w-2xl bg-[#262421] border border-[#3d3a34] rounded-2xl shadow-2xl overflow-hidden max-h-[85vh]">
+    <div className="import-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div role="dialog" aria-modal="true" aria-labelledby="import-heading" className="import-modal flex flex-col min-w-0 w-full max-w-2xl bg-[#262421] border border-[#3d3a34] rounded-2xl shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#3d3a34] bg-[#1e1d1a]">
-          <h2 className="text-lg font-black text-white flex items-center gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-[#3d3a34] bg-[#1e1d1a]">
+          <h2 id="import-heading" className="min-w-0 text-base sm:text-lg font-black text-white">
             Import Chess Game
           </h2>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"
+            aria-label="Close import"
+            className="shrink-0 p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="import-tabs border-b border-[#3d3a34] bg-[#1f1e1b]">
+        <div className="import-tabs shrink-0 border-b border-[#3d3a34] bg-[#1f1e1b]">
           <button
             onClick={() => setActiveTab('paste')}
+            aria-pressed={activeTab === 'paste'}
             className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 ${
               activeTab === 'paste'
                 ? 'border-[#81b64c] text-white'
@@ -92,19 +93,8 @@ export default function ImportModal({
           </button>
 
           <button
-            onClick={() => setActiveTab('samples')}
-            className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 ${
-              activeTab === 'samples'
-                ? 'border-[#81b64c] text-white'
-                : 'border-transparent text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Master Classics
-          </button>
-
-          <button
             onClick={() => setActiveTab('online')}
+            aria-pressed={activeTab === 'online'}
             className={`py-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 ${
               activeTab === 'online'
                 ? 'border-[#81b64c] text-white'
@@ -117,15 +107,16 @@ export default function ImportModal({
         </div>
 
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        <div className="import-body flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-4">
           {/* TAB 1: PASTE / UPLOAD */}
           {activeTab === 'paste' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-gray-300 mb-2">
+                <label htmlFor="import-pgn" className="block text-xs font-bold text-gray-300 mb-2">
                   Paste PGN Notation:
                 </label>
                 <textarea
+                  id="import-pgn"
                   value={pgnText}
                   onChange={(e) => setPgnText(e.target.value)}
                   placeholder={`[Event "Casual Game"]\n[White "Player 1"]\n[Black "Player 2"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 ...`}
@@ -134,7 +125,7 @@ export default function ImportModal({
                 />
               </div>
 
-              <div className="flex flex-wrap gap-3 items-center justify-between">
+              <div className="import-pgn-actions flex flex-wrap gap-3 items-center justify-between">
                 <label className="flex items-center gap-2 px-4 py-2 bg-[#33312c] hover:bg-[#3d3a34] text-xs font-bold text-gray-200 rounded-xl cursor-pointer transition-colors">
                   <Upload className="w-4 h-4" />
                   Upload .pgn File
@@ -162,45 +153,12 @@ export default function ImportModal({
             </div>
           )}
 
-          {/* TAB 2: MASTER SAMPLES */}
-          {activeTab === 'samples' && (
-            <div className="space-y-3">
-              <p className="text-xs text-gray-400">
-                Select a historic game loaded with brilliant sacrifices and tactical refutations to inspect:
-              </p>
-              {sampleGames.map((game) => (
-                <div
-                  key={game.id}
-                  className="p-4 bg-[#1f1e1b] hover:bg-[#2e2c28] border border-[#33312c] rounded-xl transition-colors cursor-pointer flex items-center justify-between"
-                  onClick={() => {
-                    onLoadPgn(game.pgn);
-                    onClose();
-                  }}
-                >
-                  <div>
-                    <h3 className="text-sm font-bold text-white">{game.name}</h3>
-                    <p className="text-xs text-gray-400 mt-0.5">{game.description}</p>
-                  </div>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onLoadPgn(game.pgn);
-                      onClose();
-                    }}
-                    className="px-3 py-1.5 bg-[#81b64c] hover:bg-[#72a142] text-black font-bold text-xs rounded-lg shrink-0 ml-3 cursor-pointer shadow-sm"
-                  >
-                    Load
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* TAB 3: CHESS.COM & LICHESS FETCHER */}
+          {/* TAB 2: CHESS.COM & LICHESS FETCHER */}
           {activeTab === 'online' && (
             <div className="space-y-4">
-              <div className="flex gap-2">
+              <form className="import-online-form" onSubmit={event => { event.preventDefault(); if (!isLoadingOnline) handleFetchOnline(); }}>
                 <select
+                  aria-label="Chess platform"
                   value={platform}
                   onChange={(e) => setPlatform(e.target.value)}
                   className="bg-[#1a1916] border border-[#3d3a34] text-xs font-bold text-gray-200 rounded-xl px-3 py-2"
@@ -210,38 +168,38 @@ export default function ImportModal({
                 </select>
 
                 <input
+                  aria-label="Player username"
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleFetchOnline()}
                   placeholder="Enter player username..."
-                  className="flex-1 px-4 py-2 bg-[#1a1916] border border-[#3d3a34] rounded-xl text-xs text-gray-200 focus:outline-none focus:border-[#81b64c]"
+                  className="min-w-0 w-full px-3 py-2 bg-[#1a1916] border border-[#3d3a34] rounded-xl text-xs text-gray-200 focus:outline-none focus:border-[#81b64c]"
                 />
 
                 <button
-                  onClick={handleFetchOnline}
+                  type="submit"
                   disabled={isLoadingOnline || !username.trim()}
-                  className="px-4 py-2 bg-[#81b64c] hover:bg-[#72a142] disabled:opacity-40 text-black font-bold text-xs rounded-xl flex items-center gap-1.5"
+                  className="px-4 py-2 bg-[#81b64c] hover:bg-[#72a142] disabled:opacity-40 text-black font-bold text-xs rounded-xl flex items-center justify-center gap-1.5"
                 >
                   {isLoadingOnline ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                   Fetch
                 </button>
-              </div>
+              </form>
 
               {onlineError && (
-                <div className="p-3 bg-red-900/30 border border-red-700/50 rounded-xl text-xs text-red-200">
+                <div role="alert" className="import-error p-3 bg-red-900/30 border border-red-700/50 rounded-xl text-xs text-red-200">
                   {onlineError}
                 </div>
               )}
 
               {/* Online games list */}
-              <div className="space-y-2 max-h-[300px] overflow-y-auto">
+              <div className="import-games space-y-2">
                 {onlineGames.map((g, idx) => (
                   <div
                     key={idx}
-                    className="p-3 bg-[#1f1e1b] hover:bg-[#2d2b27] border border-[#33312c] rounded-xl flex items-center justify-between transition-colors"
+                    className="import-game p-3 bg-[#1f1e1b] hover:bg-[#2d2b27] border border-[#33312c] rounded-xl transition-colors"
                   >
-                    <div>
+                    <div className="import-game-info">
                       <div className="text-xs font-bold text-white">
                         {g.white} ({g.white_rating || '?'}) vs {g.black} ({g.black_rating || '?'})
                       </div>
@@ -254,7 +212,7 @@ export default function ImportModal({
                         onLoadPgn(g.pgn);
                         onClose();
                       }}
-                      className="px-3 py-1 bg-[#81b64c] text-black font-bold text-xs rounded-lg shrink-0 ml-3"
+                      className="px-3 py-2 bg-[#81b64c] text-black font-bold text-xs rounded-lg"
                     >
                       Analyze
                     </button>

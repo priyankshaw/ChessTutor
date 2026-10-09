@@ -1,6 +1,7 @@
 # Local agent workspace
 /.agents/
 /.codex/
+/.codex-remote-attachments/
 
 # Python environments, caches, and coverage
 .venv/
@@ -28,6 +29,15 @@ coverage/
 !.env.example
 !.env.*.example
 *.local
+
+# Local deployment credentials and state
+*.pem
+*.key
+*.ppk
+/.vercel/
+*.sqlite
+*.sqlite3
+*.db
 
 # Logs and local process files
 *.log

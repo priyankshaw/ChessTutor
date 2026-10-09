@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { ThumbsUp } from 'lucide-react';
 import { Chess } from 'chess.js';
 import { ChessPiece } from '../utils/pieces';
+import { ARROW_COLORS } from '../utils/boardArrows';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -40,7 +41,7 @@ function squareToCoords(sq, flipped = false) {
   return { col: fileIdx, row: rankIdx };
 }
 
-function BoardArrow({ from, to, color = '#81b64c', opacity = 0.88, flipped = false, strokeWidth = 14, isDashed = false }) {
+function BoardArrow({ from, to, kind = 'preview', label, color = ARROW_COLORS[kind], opacity = 0.88, flipped = false, strokeWidth = 14, isDashed = false }) {
   const fromCoord = squareToCoords(from, flipped);
   const toCoord = squareToCoords(to, flipped);
 
@@ -64,7 +65,8 @@ function BoardArrow({ from, to, color = '#81b64c', opacity = 0.88, flipped = fal
   const arrowId = `arrowhead-${color.replace('#', '')}-${isDashed ? 'dashed' : 'solid'}`;
 
   return (
-    <g opacity={opacity}>
+    <g opacity={opacity} data-arrow-kind={kind} data-from={from} data-to={to} role="img" aria-label={label}>
+      {label && <title>{label}</title>}
       <defs>
         <marker
           id={arrowId}
@@ -96,9 +98,11 @@ export default function ChessBoard({
   fen,
   lastMoveUci,
   bestMoveUci,
+  threatMove,
   classification,
   showBestMoveArrow = true,
   showPlayedMoveArrow = true,
+  showThreatMoveArrow = true,
   previewArrows = [],
   flipped = false,
   theme = 'green',
@@ -381,26 +385,42 @@ export default function ChessBoard({
         className="absolute inset-0 w-full h-full pointer-events-none z-20"
       >
         {/* Played move arrow */}
-        {showPlayedMoveArrow && lastMoveFrom && lastMoveTo && lastMoveFrom !== bestMoveFrom && (
+        {showPlayedMoveArrow && lastMoveFrom && lastMoveTo && (!showBestMoveArrow || lastMoveFrom !== bestMoveFrom || lastMoveTo !== bestMoveTo) && (
           <BoardArrow
             from={lastMoveFrom}
             to={lastMoveTo}
-            color={classificationColor}
+            kind="played"
+            label="Played move"
             strokeWidth={13}
             opacity={0.85}
             flipped={flipped}
           />
         )}
 
-        {/* Engine Best Move arrow (Green) */}
+        {/* Engine best move arrow */}
         {showBestMoveArrow && bestMoveFrom && bestMoveTo && (
           <BoardArrow
             from={bestMoveFrom}
             to={bestMoveTo}
-            color="#81b64c"
+            kind="best"
+            label="Engine best move"
             strokeWidth={15}
             opacity={0.94}
             flipped={flipped}
+          />
+        )}
+
+        {/* Legal tactical reply to the played move, not necessarily the recorded reply. */}
+        {showThreatMoveArrow && threatMove && (
+          <BoardArrow
+            from={threatMove.from}
+            to={threatMove.to}
+            kind="threat"
+            label={`Possible opponent reply: ${threatMove.san}`}
+            strokeWidth={12}
+            opacity={0.94}
+            flipped={flipped}
+            isDashed
           />
         )}
 
@@ -410,7 +430,9 @@ export default function ChessBoard({
             key={i}
             from={arr.from}
             to={arr.to}
-            color={arr.color || '#38bdf8'}
+            kind={arr.kind || 'preview'}
+            color={arr.kind ? ARROW_COLORS[arr.kind] : arr.color || ARROW_COLORS.preview}
+            label={arr.kind === 'best' ? 'Engine best move' : 'Line preview'}
             strokeWidth={12}
             opacity={0.85}
             flipped={flipped}

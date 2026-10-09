@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Play, Pause, ThumbsUp } from 'lucide-react';
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, ThumbsUp } from 'lucide-react';
 
 export default function MoveList({
   positions = [],
@@ -9,9 +9,7 @@ export default function MoveList({
   onNext,
   onFirst,
   onLast,
-  isVariationActive = false,
-  isPlaying,
-  onTogglePlay
+  isVariationActive = false
 }) {
   const activeRef = useRef(null);
   const listRef = useRef(null);
@@ -78,6 +76,7 @@ export default function MoveList({
             {row.white ? (
               <button
                 ref={currentIndex === row.white.index ? activeRef : null}
+                data-index={row.white.index}
                 onClick={() => onSelectIndex(row.white.index)}
                 className={`col-span-5 flex items-center justify-between px-2 py-1 rounded transition-colors text-left ${
                   currentIndex === row.white.index
@@ -111,6 +110,7 @@ export default function MoveList({
             {row.black ? (
               <button
                 ref={currentIndex === row.black.index ? activeRef : null}
+                data-index={row.black.index}
                 onClick={() => onSelectIndex(row.black.index)}
                 className={`col-span-5 flex items-center justify-between px-2 py-1 rounded transition-colors text-left ${
                   currentIndex === row.black.index
@@ -164,17 +164,11 @@ export default function MoveList({
         </button>
 
         <button
-          onClick={onTogglePlay}
-          className="px-3 py-1.5 rounded-lg bg-[#81b64c] hover:bg-[#72a142] text-black font-bold flex items-center gap-1.5 shadow active:scale-95 transition-all"
-          title="Auto Play / Pause (Space)"
-        >
-          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-black" />}
-        </button>
-
-        <button
           onClick={() => onNext ? onNext() : onSelectIndex(Math.min(positions.length - 1, currentIndex + 1))}
           disabled={!isVariationActive && currentIndex >= positions.length - 1}
-          className="p-2 rounded hover:bg-[#312e2b] disabled:opacity-30 disabled:hover:bg-transparent text-gray-300 transition-colors"
+          className="px-3 py-1.5 rounded-lg bg-[#81b64c] hover:bg-[#72a142] disabled:opacity-30 text-black font-bold flex items-center justify-center shadow active:scale-95 transition-all"
+          aria-label="Next move"
+          aria-keyshortcuts="ArrowRight Space"
           title="Next Move (Right Arrow)"
         >
           <ChevronRight className="w-4 h-4" />

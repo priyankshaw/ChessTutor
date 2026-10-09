@@ -27,22 +27,31 @@ async function openReview(fixture, width, complete) {
   page.on('request', request => request.url().endsWith('/api/analyze')
     ? request.respond({ status: 200, contentType: 'application/json', body: verified }) : request.continue());
   await page.goto('http://127.0.0.1:8000', { waitUntil: 'networkidle0' });
+  if (width <= 700) await page.click('[aria-label="More options"]');
   await page.click('[title="Import game"]');
   await page.waitForSelector('textarea');
   await page.focus('textarea');
   await page.keyboard.sendCharacter(fixture.pgn);
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Analyze Game' && !button.disabled));
   await clickLabel(page, 'Analyze Game');
-  await page.waitForFunction(() => document.body.textContent.includes('Start Move-by-Move Review'));
-  await clickLabel(page, 'Coach');
+  if (width <= 700) {
+    await page.waitForSelector('[data-testid="start-mobile-review"]');
+    await page.click('[data-testid="start-mobile-review"]');
+    await page.click('[aria-label="More options"]');
+  } else {
+    await page.waitForFunction(() => document.body.textContent.includes('Start Move-by-Move Review'));
+    await clickLabel(page, 'Coach');
+  }
   await page.$eval('[title="First Move (Up Arrow)"]', button => button.click());
   await page.waitForFunction(() => !document.querySelector('[data-testid="coach-panel"]').dataset.ply);
+  await page.waitForFunction(() => document.querySelector('.workspace-layout').getAnimations().every(animation => animation.playState !== 'running'));
   return { page, game: JSON.parse(verified) };
 }
 
 const clickLabel = (page, label) => page.evaluate(text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text).click(), label);
 const waitPly = (page, ply) => page.waitForFunction(expected => document.querySelector('[data-testid="coach-panel"]').dataset.ply === String(expected), {}, ply);
 async function selectPly(page, ply) {
+  if (await page.$('.mobile-app-header')) await page.click('[aria-label="More options"]');
   await page.$eval('[title="First Move (Up Arrow)"]', button => button.click());
   for (let index = 0; index < ply; index++) await page.$eval('[title="Next Move (Right Arrow)"]', button => button.click());
   await waitPly(page, ply);
@@ -60,7 +69,8 @@ try {
         await waitPly(page, position.ply);
         const side = position.color === 'white' ? 'White' : 'Black';
         const summary = await page.$eval('[data-testid="played-summary"]', element => element.textContent);
-        assert.ok(summary.startsWith(`${side}'s move`));
+        if (width <= 700) assert.equal(await page.$eval('[data-testid="coach-panel"]', element => element.getAttribute('aria-label')), `${side}'s move coach`);
+        else assert.ok(summary.startsWith(`${side}'s move`));
         assert.ok(!/\byour\b|Engine reply:/i.test(summary), summary);
         const field = complete ? 'complete_why_played' : 'why_played';
         assert.equal(await page.$eval('[data-testid="played-summary"] p', element => element.textContent), explanationForSide(explanationInWords(position.explanation[field], complete), position.color));
@@ -126,7 +136,8 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await new Promise(resolve => setTimeout(resolve, 400));
   await page.screenshot({ path: '../artifacts/learner-mobile-fixed.png', fullPage: true });
-  await page.click('[aria-label="Copy PGN"]');
+  await page.click('[aria-label="More options"]');
+  await page.click('[role="dialog"] [aria-label="Copy PGN"]');
   const copied = new Chess();
   copied.loadPgn(await page.evaluate(() => window.copiedPgn));
   const original = new Chess();

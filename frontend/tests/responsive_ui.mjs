@@ -18,6 +18,7 @@ const sizes = [[320, 740], [375, 812], [390, 844], [768, 900], [1024, 768], [128
 async function check(mode) {
   for (const [width, height] of sizes) {
     await page.setViewport({ width, height });
+    await page.waitForFunction(phone => !!document.querySelector(phone ? '.mobile-app-header' : '.app-header'), {}, width <= 700);
     await page.waitForFunction(() => {
       const board = document.querySelector('[data-testid="chess-board"]');
       return board && board.getBoundingClientRect().right <= innerWidth;
@@ -61,7 +62,7 @@ try {
   await page.screenshot({ path: '../artifacts/ui-home-mobile.png', fullPage: true });
   await page.click('[data-testid="import-entry"]');
   await page.waitForSelector('.import-tabs');
-  assert.equal(await page.$$eval('.import-tabs button', buttons => buttons.length), 3);
+  assert.equal(await page.$$eval('.import-tabs button', buttons => buttons.length), 2);
   await page.evaluate(() => [...document.querySelectorAll('.import-tabs button')].find(button => button.textContent.includes('Paste')).click());
   await page.waitForSelector('textarea');
   // Close the modal by its header close button.

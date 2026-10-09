@@ -348,67 +348,6 @@ async def get_lichess_games(username: str, limit: int = 10):
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-@app.get("/api/sample-games")
-def get_sample_games():
-    return [
-        {
-            "id": "opera-game",
-            "name": "The Opera Game (Morphy vs Duke of Brunswick, 1858)",
-            "description": "Paul Morphy's timeless attacking masterpiece featuring queen and rook sacrifices.",
-            "pgn": """[Event "Paris Opera"]
-[Site "Paris FRA"]
-[Date "1858.11.02"]
-[White "Paul Morphy"]
-[Black "Duke Karl / Count Isouard"]
-[Result "1-0"]
-[ECO "C41"]
-
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0"""
-        },
-        {
-            "id": "game-of-the-century",
-            "name": "Game of the Century (Donald Byrne vs Bobby Fischer, 1956)",
-            "description": "13-year-old Bobby Fischer plays the astonishing 17...Be6!! queen sacrifice.",
-            "pgn": """[Event "Third Rosenwald Trophy"]
-[Site "New York, NY USA"]
-[Date "1956.10.17"]
-[White "Donald Byrne"]
-[Black "Robert James Fischer"]
-[Result "0-1"]
-[ECO "D92"]
-
-1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4 Nbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6 15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6 18. Bxb6 Bxc4+ 19. Kg1 Ne2+ 20. Kf1 Nxd4+ 21. Kg1 Ne2+ 22. Kf1 Nc3+ 23. Kg1 axb6 24. Qb4 Ra4 25. Qxb6 Nxd1 26. h3 Rxa2 27. Kh2 Nxf2 28. Re1 Rxe1 29. Qd8+ Bf8 30. Nxe1 Bd5 31. Nf3 Ne4 32. Qb8 b5 33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+ 38. Kd1 Bb3+ 39. Kc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1"""
-        },
-        {
-            "id": "kasparov-immortal",
-            "name": "Kasparov's Immortal (Garry Kasparov vs Veselin Topalov, 1999)",
-            "description": "Garry Kasparov uncorks 24.Rxd4!! initiating an iconic king hunt across the board.",
-            "pgn": """[Event "Hoogovens Group A"]
-[Site "Wijk aan Zee NED"]
-[Date "1999.01.20"]
-[White "Garry Kasparov"]
-[Black "Veselin Topalov"]
-[Result "1-0"]
-[ECO "B07"]
-
-1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 b5 7. Nge2 Nbd7 8. Bh6 Bxh6 9. Qxh6 Bb7 10. a3 e5 11. O-O-O Qe7 12. Kb1 a6 13. Nc1 O-O-O 14. Nb3 exd4 15. Rxd4 c5 16. Rd1 Nb6 17. g3 Kb8 18. Na5 Ba8 19. Bh3 d5 20. Qf4+ Ka7 21. Rhe1 d4 22. Nd5 Nbxd5 23. exd5 Qd6 24. Rxd4 cxd4 25. Re7+ Kb6 26. Qxd4+ Kxa5 27. b4+ Ka4 28. Qc3 Qxd5 29. Ra7 Bb7 30. Rxb7 Qc4 31. Qxf6 Kxa3 32. Qxa6+ Kxb4 33. c3+ Kxc3 34. Qa1+ Kd2 35. Qb2+ Kd1 36. Bf1 Rd2 37. Rd7 Rxd7 38. Bxc4 bxc4 39. Qxh8 Rd3 40. Qa8 c3 41. Qa4+ Ke1 42. f4 f5 43. Kc1 Rd2 44. Qa7 1-0"""
-        },
-        {
-            "id": "amateur-game",
-            "name": "Club Player Game (Tactical Mistakes & Blunders)",
-            "description": "A sharp game between 1200-rated players showcasing typical tactical blunders, missed forks, and refutations.",
-            "pgn": """[Event "Live Chess"]
-[Site "ChessTutor"]
-[Date "2026.01.15"]
-[White "AttackingPlayer (1250)"]
-[Black "TacticalKnight (1210)"]
-[Result "1-0"]
-[ECO "C50"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 Nf6 5. Bg5 h6 6. Bh4 d6 7. Nc3 g5 8. Bg3 Bg4 9. h3 Bh5 10. Nd5 Nd4 11. c3 Nxf3+ 12. gxf3 c6 13. Ne3 Qb6 14. Qe2 O-O-O 15. O-O-O d5 16. exd5 cxd5 17. Bb3 Rhe8 18. Ng4 e4 19. dxe4 dxe4 20. Rxd8+ Rxd8 21. Nxf6 Bxf3 22. Qc4 Bxh1 23. Nxe4 Bxe4 24. Qxe4 Bxf2 25. Qf5+ Rd7 26. Bxf2 Qd6 27. Bd4 Qf4+ 28. Qxf4 gxf4 29. Kd2 Re7 30. Bd5 b6 31. Bf3 Kc7 32. Kd3 Kd6 33. Bf2 Ke5 34. Bd4+ Kf5 35. Bf2 Rd7+ 36. Kc2 Rd6 37. a4 Kg5 38. a5 bxa5 39. Bxa7 Kh4 40. Bb8 Rf6 41. Be5 Rf5 42. Bc7 Kxh3 43. Be4 Rf6 44. Be5 Re6 45. Bf5+ Kg3 46. Bxe6 fxe6 47. Kd2 h5 48. Ke2 h4 49. Kf1 h3 50. Kg1 Kf3 51. c4 Ke4 52. Bc7 e5 53. c5 Kd5 54. Bd6 f3 55. Kh2 e4 56. Kxh3 e3 57. Kg3 f2 58. Kg2 a4 59. Kf1 Kc6 60. Ke2 Kd5 61. Bf8 Kc6 62. Be7 Kd5 63. Bf8 Kc6 64. Bh6 Kxc5 65. Bxe3+ Kc4 66. Bxf2 Kb3 67. Bd4 a3 68. bxa3 Kxa3 1/2-1/2"""
-        }
-    ]
-
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
 if os.path.exists(frontend_dist):
     from fastapi.staticfiles import StaticFiles

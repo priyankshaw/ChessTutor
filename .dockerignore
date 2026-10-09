@@ -2,6 +2,7 @@
 .git
 .agents
 .codex
+.codex-remote-attachments
 .venv
 venv
 frontend

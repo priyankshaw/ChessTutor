@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, BookOpen, Play, Zap, ThumbsUp } from 'lucide-react';
+import { Trophy, BookOpen, Play, Zap, ThumbsUp, User } from 'lucide-react';
 
 const BADGES = [
   { key: 'brilliant', name: 'Brilliant', symbol: '!!', color: '#1baca6' },
@@ -20,11 +20,44 @@ export default function AccuracySummary({
   accuracy = { white: 0, black: 0, white_performance: 0, black_performance: 0 },
   counts = { white: {}, black: {} },
   opening = { name: 'Unknown Opening', eco: '' },
-  onStartReview
+  onStartReview,
+  mobile = false
 }) {
   const whiteName = headers.White || 'White';
   const blackName = headers.Black || 'Black';
   const result = headers.Result || '';
+
+  if (mobile) return <section className="mobile-review-summary" data-testid="mobile-review-summary">
+    <div className="mobile-summary-players">
+      <span className="mobile-summary-label">Players</span>
+      {[['white', whiteName], ['black', blackName]].map(([side, name]) => <div key={side} className={`mobile-summary-player mobile-summary-${side}`}>
+        <strong title={name}>{name}</strong>
+        <div className={`mobile-summary-avatar ${accuracy[side] > accuracy[side === 'white' ? 'black' : 'white'] ? 'mobile-summary-leader' : ''}`}><User size={34} /></div>
+        <small>{headers[side === 'white' ? 'WhiteElo' : 'BlackElo'] || (side === 'white' ? 'White' : 'Black')}</small>
+      </div>)}
+    </div>
+    <div className="mobile-summary-accuracy">
+      <strong className="mobile-summary-label">Accuracy</strong>
+      <b className="mobile-summary-white">{accuracy.white}<small>%</small></b>
+      <b className="mobile-summary-black">{accuracy.black}<small>%</small></b>
+    </div>
+    <table className="mobile-summary-counts" aria-label="Move classifications for each player">
+      <colgroup><col /><col /><col /><col /></colgroup>
+      <thead className="sr-only"><tr><th>Move quality</th><th>{whiteName}</th><th>Badge</th><th>{blackName}</th></tr></thead>
+      <tbody>{BADGES.map(badge => <tr key={badge.key}>
+        <th scope="row">{badge.name}</th>
+        <td style={{ color: badge.color }}>{counts.white?.[badge.key] || 0}</td>
+        <td><span className="mobile-summary-badge" style={{ background: badge.color }}>{badge.key === 'book' ? <BookOpen size={17} /> : badge.key === 'excellent' ? <ThumbsUp size={17} fill="currentColor" /> : badge.symbol}</span></td>
+        <td style={{ color: badge.color }}>{counts.black?.[badge.key] || 0}</td>
+      </tr>)}</tbody>
+    </table>
+    <div className="mobile-summary-rating">
+      <strong className="mobile-summary-label" title="Estimated performance for this game, not official Elo">Est. rating</strong>
+      <b className="mobile-summary-white">{accuracy.white_performance || '—'}</b>
+      <b className="mobile-summary-black">{accuracy.black_performance || '—'}</b>
+    </div>
+    {onStartReview && <div className="mobile-summary-start"><button data-testid="start-mobile-review" onClick={onStartReview}><Play size={18} fill="currentColor" aria-hidden="true" /><span>Start Review</span></button></div>}
+  </section>;
 
   return (
     <div className="bg-[#262421] p-5 rounded-2xl border border-[#3d3a34] shadow-2xl text-gray-100 space-y-5">

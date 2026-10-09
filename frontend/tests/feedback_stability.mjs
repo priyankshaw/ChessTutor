@@ -39,9 +39,11 @@ try {
     await click('Save & Done');
   for (const [width, height] of [[1440, 1000], [390, 844], [320, 740]]) {
     await page.setViewport({ width, height });
+    if (width <= 700) await page.click('[aria-label="More options"]');
     await page.$eval('[title="First Move (Up Arrow)"]', button => button.click());
     await page.waitForFunction(() => !document.querySelector('[data-testid="coach-panel"]').dataset.ply);
     await page.$eval('[title="Next Move (Right Arrow)"]', button => button.scrollIntoView({ block: 'center' }));
+    await page.waitForFunction(() => document.querySelector('.workspace-layout').getAnimations().every(animation => animation.playState !== 'running'));
     const anchor = await measure();
     for (const position of game.positions) {
       // Repeated clicks use the SAME pointer coordinates for the entire game.

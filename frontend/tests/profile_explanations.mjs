@@ -22,23 +22,32 @@ try {
       ? request.respond({ status: 200, contentType: 'application/json', body: verified }) : request.continue());
     const click = label => page.evaluate(text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text).click(), label);
     await page.goto('http://127.0.0.1:8000', { waitUntil: 'networkidle0' });
+    if (index) await page.click('[aria-label="More options"]');
     await page.click('[title="Import game"]');
     await page.waitForSelector('textarea');
     await page.focus('textarea');
     await page.keyboard.sendCharacter(selection.pgn);
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Analyze Game' && !button.disabled));
     await click('Analyze Game');
-    await page.waitForFunction(() => document.body.textContent.includes('Start Move-by-Move Review'));
-    await click('Coach');
+    if (index) {
+      await page.waitForSelector('[data-testid="start-mobile-review"]');
+      await page.click('[data-testid="start-mobile-review"]');
+      await page.click('[aria-label="More options"]');
+    } else {
+      await page.waitForFunction(() => document.body.textContent.includes('Start Move-by-Move Review'));
+      await click('Coach');
+    }
     await page.$eval('[title="First Move (Up Arrow)"]', button => button.click());
     await page.waitForFunction(() => !document.querySelector('[data-testid="coach-panel"]').dataset.ply);
+    await page.waitForFunction(() => document.querySelector('.workspace-layout').getAnimations().every(animation => animation.playState !== 'running'));
     let cardHeight;
     for (const position of game.positions) {
       await page.$eval('[title="Next Move (Right Arrow)"]', button => button.click());
       await page.waitForFunction(ply => document.querySelector('[data-testid="coach-panel"]').dataset.ply === String(ply), {}, position.ply);
       const side = position.color === 'white' ? 'White' : 'Black';
       const text = await page.$eval('[data-testid="played-summary"]', element => element.textContent);
-      assert.ok(text.startsWith(`${side}'s move`), `${selection.id}, ${position.san}: wrong side`);
+      if (index) assert.equal(await page.$eval('[data-testid="coach-panel"]', element => element.getAttribute('aria-label')), `${side}'s move coach`);
+      else assert.ok(text.startsWith(`${side}'s move`), `${selection.id}, ${position.san}: wrong side`);
       assert.ok(!/\byour\b|Engine reply:/i.test(text), text);
       assert.equal(await page.$eval('[data-testid="played-summary"] p', element => element.textContent), explanationForSide(explanationInWords(position.explanation.complete_why_played, true), position.color));
       const height = await page.$eval('[data-testid="coach-panel"]', element => element.getBoundingClientRect().height);
@@ -46,7 +55,7 @@ try {
       assert.equal(height, cardHeight);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       if (position.best_move.san !== position.san) {
-        assert.ok(await page.$eval('[data-testid="best-summary"]', (element, actor) => element.textContent.includes(`Better for ${actor}:`) && element.textContent.includes('From the position before'), side));
+        assert.ok(await page.$eval('[data-testid="best-summary"]', (element, prefix) => element.textContent.includes(prefix) && element.textContent.includes('From the position before'), index ? 'Best:' : `Better for ${side}:`));
       }
     }
     await page.close();
