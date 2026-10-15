@@ -1,7 +1,7 @@
 """Complete a short move effect with one verified purpose, never a defence list."""
 import chess
 
-from .move_evidence import attacks, concise_effect, defense_changes, guards, immediate_recapture, joined, king_flight, major_fork_targets, promotion_purpose, short_piece, useful_defense
+from .move_evidence import attacks, concise_effect, defense_changes, escape_attack, exposed_line, guards, immediate_recapture, joined, king_flight, major_fork_targets, moved_pawn_defense, pawn_exchange_structure, promotion_purpose, short_piece, useful_defense
 
 
 def move_label(board, san):
@@ -43,6 +43,11 @@ def capture_purpose(before, move, after, reply_info=None):
             target = max(new_targets, key=lambda square: after.piece_at(square).piece_type)
             return f"Recaptures the {chess.piece_name(victim.piece_type)} and attacks the {short_piece(after, target)}."
         if mover.piece_type == chess.PAWN:
+            doubled = sorted(after.pieces(chess.PAWN, mover.color) & chess.SquareSet(chess.BB_FILES[chess.square_file(move.to_square)]))
+            if len(doubled) > 1:
+                neighbour = min((square for square in doubled if square != move.to_square), key=lambda square: abs(square - move.to_square))
+                squares = joined(chess.square_name(square) for square in sorted((move.to_square, neighbour)))
+                return f"Recaptures the {chess.piece_name(victim.piece_type)}, leaving doubled pawns on {squares}."
             supports = [square for square in attacks(after, move.to_square)
                         if after.piece_at(square) == chess.Piece(chess.PAWN, mover.color)
                         and chess.square_file(square) in (3, 4)]
@@ -159,7 +164,11 @@ def prevention_purpose(before, move):
                 targets = [square for square in attacks(attacked, landing)
                            if attacked.piece_at(square) and attacked.piece_at(square).color == pawn.color
                            and chess.KNIGHT <= attacked.piece_at(square).piece_type <= chess.QUEEN
-                           and after.piece_at(square) == attacked.piece_at(square)]
+                           and after.piece_at(square) == attacked.piece_at(square)
+                           # A same-piece trade already available to the target
+                           # is not a useful pawn-prevention lesson.
+                           and not (attacked.piece_at(square).piece_type == piece.piece_type
+                                    and chess.Move(square, landing) in attacked.legal_moves)]
                 if not targets:
                     continue
                 target = max(targets, key=lambda square: attacked.piece_at(square).piece_type)
@@ -170,10 +179,7 @@ def prevention_purpose(before, move):
                     if hold.to_square == target:
                         continue
                 recapture_san = attacked.san(capture)
-                arrival_label = move_label(ready, arrival_san)
-                recapture_label = move_label(attacked, recapture_san)
-                plan = ('a future ' if future else '') + f"{arrival_label} against your {short_piece(attacked, target)}"
-                text = f"Controls {chess.square_name(landing)} to discourage {plan}; {recapture_label} would capture that {chess.piece_name(piece.piece_type)}."
+                text = f"Guards {chess.square_name(landing)} against a {'future ' if future else ''}{chess.piece_name(piece.piece_type)} attack on your {short_piece(attacked, target)}."
                 line = [before.san(move), *prefix, arrival_san, recapture_san]
                 evidence = f"{' '.join(line)} is a legal illustration; replies can vary."
                 if future:
@@ -181,7 +187,6 @@ def prevention_purpose(before, move):
                 candidates.append((future, -attacked.piece_at(target).piece_type,
                                    piece.piece_type != chess.BISHOP, len(line), text,
                                    {'text': text, 'evidence': evidence, 'line': line,
-                                    'purpose_note': f"Also discourages {'future ' if future else ''}{arrival_label} against your {short_piece(attacked, target)}; {recapture_label} is available.",
                                     'target': chess.square_name(target), 'landing': chess.square_name(landing),
                                     'arrival_index': len(line) - 2}))
     return sorted(candidates, key=lambda item: item[:-1])[0][-1] if candidates else None
@@ -227,6 +232,9 @@ def complete_effect(before, move, short_text=None, reply_info=None):
         return {'text': 'Castles to shelter your king behind its pawns.' if shield
                 else 'Castles away from the centre, but your king still lacks pawn cover.'}
     if before.is_capture(move):
+        structure = pawn_exchange_structure(before, move, reply_info)
+        if structure:
+            return {'text': structure}
         if after.is_check():
             return {'text': short}
         return {'text': capture_purpose(before, move, after, reply_info)}
@@ -234,12 +242,19 @@ def complete_effect(before, move, short_text=None, reply_info=None):
     # defence or a hypothetical capture after the opponent's reply.
     if after.is_check():
         return {'text': concise_effect(before, move, reply_info)}
-    promotion = promotion_purpose(before, move)
+    forcing_pawn_attack = mover.piece_type == chess.PAWN and any(
+        after.piece_at(square) and after.piece_at(square).color != mover.color
+        and chess.KNIGHT <= after.piece_at(square).piece_type <= chess.QUEEN
+        for square in attacks(after, move.to_square))
+    promotion = promotion_purpose(before, move) if not forcing_pawn_attack else None
     if promotion:
         return {'text': promotion}
     flight = king_flight(before, move)
     if flight:
         return {'text': flight['text']}
+    pawn_defense = moved_pawn_defense(before, move, after)
+    if pawn_defense:
+        return {'text': pawn_defense}
     if mover.piece_type == chess.PAWN and chess.square_file(move.from_square) in (1, 6) and abs(move.to_square - move.from_square) == 8:
         rank = 0 if mover.color else 7
         bishop_file = 2 if chess.square_file(move.from_square) == 1 else 5
@@ -284,10 +299,17 @@ def complete_effect(before, move, short_text=None, reply_info=None):
                                 key=lambda reply: (future.piece_at(reply.from_square).piece_type, reply.uci()))
             if recaptures:
                 if mover.piece_type == chess.PAWN and after.piece_at(target).piece_type > chess.PAWN:
+                    block = exposed_line(after, move.to_square)
+                    if block and block['attacker'] == target and block['target'] != after.king(mover.color):
+                        return {'text': f"Chases the {short_piece(after, target)} while blocking its attack on your {short_piece(after, block['target'])}."}
                     return {'text': f"Chases the {short_piece(after, target)} with your {chess.square_name(move.from_square)[0]}-pawn."}
                 return {'text': f"Attacks the {short_piece(after, target)}."}
-            return {'text': f"Threatens to win the unprotected {short_piece(after, target)}."}
+            return {'text': f"Attacks the queen on {chess.square_name(target)}." if after.piece_at(target).piece_type == chess.QUEEN
+                    else f"Threatens to win the unprotected {short_piece(after, target)}."}
         return {'text': short}
+    escape = escape_attack(before, move, after)
+    if escape:
+        return {'text': escape}
     for change in defense_changes(before, after, mover.color):
         if not change['gained'] or not change['attackers']:
             continue
@@ -321,8 +343,10 @@ def complete_effect(before, move, short_text=None, reply_info=None):
         blockers = [square for square in after.piece_map() if square != move.to_square and chess.square_file(square) == file]
         if blockers:
             nearest = min(blockers, key=lambda square: abs(chess.square_rank(square) - chess.square_rank(move.to_square)))
+            if after.piece_at(nearest) == chess.Piece(chess.ROOK, mover.color):
+                return {'text': f"Supports your rook on {chess.square_name(nearest)} along the {chess.square_name(move.to_square)[0]}-file."}
             return {'text': f"{short} The {short_piece(after, nearest)} currently limits its reach along that file."}
-        return {'text': f"{short} No piece or pawn currently blocks its reach along that file."}
+        return {'text': short}
     return {'text': short}
 
 
@@ -333,7 +357,7 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
     from .teaching import legal_line
     best_line = legal_line(before, best_info)
     best_reply = {'move_uci': best_line[1]['move'].uci(), 'pv_san': [step['san'] for step in best_line[1:]]} if len(best_line) > 1 else None
-    has_cause = bool(teaching.get('theme') and teaching['theme'] != 'Compare plans')
+    has_cause = bool(teaching.get('theme') and teaching['theme'] not in ('Compare plans', 'Compare useful jobs', 'Create pressure'))
     for field, candidate, info in [('why_played', move, reply_info),
                                   ('why_best', None, None)]:
         if field == 'why_best':
@@ -348,12 +372,13 @@ def add_complete_explanations(before, move, best_info, reply_info, explanation):
         # Preserve verified comparisons and their causal context. Complete mode
         # fills gaps in bare move effects rather than padding an adequate reason.
         result = complete_effect(before, candidate, explanation[field], info)
-        if has_cause and field == 'why_best' and result.get('line'):
+        if teaching.get('comparison_only') or teaching.get('theme') == 'Create pressure':
+            result = {'text': explanation[field]}
+        elif has_cause and field == 'why_best' and result.get('line'):
             if teaching['theme'] == 'Prevent the opponent’s plan':
                 pass
             else:
-                combined = explanation[field] + ' ' + result['purpose_note']
-                result['text'] = combined if len(combined.split()) <= 40 else explanation[field]
+                result = {'text': explanation[field]}
         elif has_cause or (field == 'why_best' and teaching.get('best_contingency')) or explanation[field].startswith(('Engine reply:', 'The engine line', 'In the engine line')):
             result = {'text': explanation[field]}
         explanation[f'complete_{field}'] = result['text']

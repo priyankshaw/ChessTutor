@@ -8,6 +8,7 @@ const BADGES = {
   book: ['Book move', '📖', '#d5a47e'], forced: ['Forced', '➔', '#9ca3af'],
   good: ['Good move', '✓', '#96bc4b'], inaccuracy: ['Inaccuracy', '?!', '#f0c15c'],
   mistake: ['Mistake', '?', '#e58f2a'], miss: ['Miss', '✕', '#ee6655'], blunder: ['Blunder', '??', '#ca3431'],
+  pending: ['Evaluating...', '⏳', '#9ca3af'], unavailable: ['Analysis unavailable', '!', '#9ca3af'],
 };
 
 export default function CoachPanel({ currentPosition, nextPlayedPosition, completeExplanation = false, usePieceNames = false, onPreviewLine, isRetryMode, onStartRetry,
@@ -64,6 +65,9 @@ export default function CoachPanel({ currentPosition, nextPlayedPosition, comple
         <span className="coach-caption">{side}'s move{teaching.theme && <span className="text-gray-500">· {teaching.theme}</span>}</span>
         <p>{readable((completeExplanation && explanation.complete_why_played) || explanation.why_played || 'Engine analysis in progress…')}</p>
       </div>
+      {explanation.ai_coach_commentary && <div className="coach-takeaway" data-testid="ai-coach-commentary">
+        <span className="coach-caption">Optional AI comment</span><p>{readable(explanation.ai_coach_commentary)}</p>
+      </div>}
       {different && <div className="coach-takeaway coach-recommendation" data-testid="best-summary">
         <span className="coach-caption"><Star size={13} /> Better for {side}: <strong>{moveName(bestSan)}</strong></span>
         <span className="block text-[10px] text-gray-500 mt-1">From the position before {move_number}{color === 'white' ? '.' : '…'}{san}.</span>

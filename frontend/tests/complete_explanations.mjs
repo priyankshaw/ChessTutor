@@ -11,7 +11,7 @@ const game = JSON.parse(verified);
 // Ranking among close alternatives can vary; use a real h3 recommendation.
 // Backend tests independently cover this exact purpose before move 12.O-O.
 const teachingPosition = game.positions.find(position => position.best_move.san === 'h3'
-  && position.explanation.complete_why_best.includes('Bg4')
+  && position.explanation.complete_why_best.includes('Guards g4')
   && position.explanation.complete_evidence.some(idea => idea.label === 'h3 idea')
   && position.explanation.best_steps.length > 1);
 assert.ok(teachingPosition, 'The real review must include a verified h3 purpose.');
@@ -71,14 +71,14 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('chesstutor_settings')).completeExplanation), true);
   // Stockfish may recommend h3 later, when Bg4 is already legal. Check the
   // real purpose; the backend regression separately proves move 12's future plan.
-  assert.ok(await page.$eval('[data-testid="best-summary"] p', element => element.textContent.includes('Bg4') && element.textContent.includes('knight on f3')));
+  assert.ok(await page.$eval('[data-testid="best-summary"] p', element => element.textContent.includes('Guards g4') && element.textContent.includes('knight on f3')));
   await page.click('.coach-details summary');
   const idea = teachingPosition.explanation.complete_evidence.find(item => item.label === 'h3 idea');
   assert.ok(idea);
   await click('Test h3 idea');
   await page.waitForFunction(() => document.body.textContent.includes('Variation Line'));
   assert.ok(await page.$eval('[data-testid="coach-panel"]', element => element.textContent.includes('Illustration') && element.textContent.includes('replies may vary')));
-  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Bg4')));
+  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Guards g4')));
   await page.click('[aria-label="Copy variation PGN"]');
   const branch = new Chess();
   branch.loadPgn(await page.evaluate(() => window.copiedPgn));
@@ -86,13 +86,13 @@ try {
   await mode(false);
   assert.equal(await page.$eval('[data-testid="played-summary"] p', element => element.textContent), 'Controls g4.');
   await mode(true);
-  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Bg4')));
+  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Guards g4')));
   await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('Return to Game')).click());
   await page.waitForFunction(ply => document.querySelector('[data-testid="coach-panel"]').dataset.ply === String(ply), {}, teachingPosition.ply);
   await page.click('.coach-details summary');
   await click('Explore this line');
   await page.waitForFunction(() => document.body.textContent.includes('Variation Line'));
-  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Bg4')));
+  assert.ok(await page.$eval('[data-testid="played-summary"] p', element => element.textContent.includes('Guards g4')));
   await page.click('[title="Next Move (Right Arrow)"]');
   assert.equal(await page.$eval('[data-testid="played-summary"] p', element => element.textContent), explanationForSide(teachingPosition.explanation.best_steps[1].complete_text, teachingPosition.color === 'white' ? 'black' : 'white'));
   await page.reload({ waitUntil: 'networkidle0' });

@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { ThumbsUp } from 'lucide-react';
+import { BookOpen, Star, ThumbsUp } from 'lucide-react';
 import { Chess } from 'chess.js';
 import { ChessPiece } from '../utils/pieces';
 import { ARROW_COLORS } from '../utils/boardArrows';
@@ -159,6 +159,7 @@ export default function ChessBoard({
 
   const classificationColor = classification?.color || '#81b64c';
   const classificationSymbol = classification?.symbol;
+  const showAutomaticArrows = !['book', 'best', 'great', 'brilliant'].includes(classification?.classification);
 
   // 200ms Smooth Slide Animation when last move changes
   useEffect(() => {
@@ -273,7 +274,7 @@ export default function ChessBoard({
 
   return (
     <div
-      style={{ width: `${size}px`, maxWidth: '100%', aspectRatio: '1 / 1' }}
+      style={{ width: `${size}px`, maxWidth: '100%', aspectRatio: '1 / 1', '--board-square-size': `${size / 8}px` }}
       data-testid="chess-board"
       className="relative aspect-square select-none rounded-2xl shadow-2xl overflow-hidden border-4 border-[#272522] shrink-0"
     >
@@ -340,7 +341,7 @@ export default function ChessBoard({
                     onDragStart={(e) => handleDragStart(e, squareName)}
                     onDragEnd={handleDragEnd}
                     style={animStyle}
-                    className={`z-10 w-[88%] h-[88%] flex items-center justify-center filter drop-shadow-[0_4px_5px_rgba(0,0,0,0.38)] transition-all ${
+                    className={`board-piece z-10 w-[88%] h-[88%] flex items-center justify-center filter drop-shadow-[0_4px_5px_rgba(0,0,0,0.38)] transition-all ${
                       isInteractive ? 'cursor-grab active:cursor-grabbing hover:scale-105' : ''
                     } ${draggedSquare === squareName ? 'opacity-25 scale-95' : ''}`}
                   >
@@ -362,12 +363,17 @@ export default function ChessBoard({
                 {/* Floating Move Badge on Destination Square */}
                 {isLastMoveTo && classificationSymbol && (
                   <div
-                    className="absolute -top-1 -right-1 z-30 flex items-center justify-center w-6 h-6 rounded-full text-white font-black text-[11px] shadow-2xl ring-2 ring-[#161512] animate-in zoom-in-75 duration-200"
+                    data-testid="board-move-badge"
+                    className="board-move-badge absolute -top-1 -right-1 z-30 flex items-center justify-center w-6 h-6 rounded-full text-white font-black text-[11px] shadow-2xl ring-2 ring-[#161512] animate-in zoom-in-75 duration-200"
                     style={{ backgroundColor: classificationColor }}
                     title={classification?.name}
                   >
-                    {classification?.classification === 'excellent' || classificationSymbol === '👍' ? (
-                      <ThumbsUp className="w-3.5 h-3.5 text-white fill-white" />
+                    {classification?.classification === 'book' ? (
+                      <BookOpen className="board-badge-icon w-3.5 h-3.5" />
+                    ) : classification?.classification === 'best' ? (
+                      <Star className="board-badge-icon w-3.5 h-3.5 fill-white" />
+                    ) : classification?.classification === 'excellent' || classificationSymbol === '👍' ? (
+                      <ThumbsUp className="board-badge-icon w-3.5 h-3.5 text-white fill-white" />
                     ) : (
                       classificationSymbol
                     )}
@@ -382,10 +388,10 @@ export default function ChessBoard({
       {/* SVG Layer for Best Move & Refutation Arrows */}
       <svg
         viewBox="0 0 800 800"
-        className="absolute inset-0 w-full h-full pointer-events-none z-20"
+        className="board-arrows absolute inset-0 w-full h-full pointer-events-none z-20"
       >
         {/* Played move arrow */}
-        {showPlayedMoveArrow && lastMoveFrom && lastMoveTo && (!showBestMoveArrow || lastMoveFrom !== bestMoveFrom || lastMoveTo !== bestMoveTo) && (
+        {showAutomaticArrows && showPlayedMoveArrow && lastMoveFrom && lastMoveTo && (!showBestMoveArrow || lastMoveFrom !== bestMoveFrom || lastMoveTo !== bestMoveTo) && (
           <BoardArrow
             from={lastMoveFrom}
             to={lastMoveTo}
@@ -398,20 +404,20 @@ export default function ChessBoard({
         )}
 
         {/* Engine best move arrow */}
-        {showBestMoveArrow && bestMoveFrom && bestMoveTo && (
+        {showAutomaticArrows && showBestMoveArrow && bestMoveFrom && bestMoveTo && (
           <BoardArrow
             from={bestMoveFrom}
             to={bestMoveTo}
             kind="best"
             label="Engine best move"
             strokeWidth={15}
-            opacity={0.94}
+            opacity={0.75}
             flipped={flipped}
           />
         )}
 
         {/* Legal tactical reply to the played move, not necessarily the recorded reply. */}
-        {showThreatMoveArrow && threatMove && (
+        {showAutomaticArrows && showThreatMoveArrow && threatMove && (
           <BoardArrow
             from={threatMove.from}
             to={threatMove.to}

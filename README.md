@@ -13,8 +13,10 @@ The aim is practical understanding: identify the piece under pressure, the defen
 ### Understand your games
 
 - Import games by pasting or uploading PGN, or fetch recent public games from Chess.com and Lichess.
+- Follow real analysis progress, such as **3 / 32 moves analysed**, before opening the completed review. Progress streams from the server over the same request without polling or extra engine searches.
 - Review move classifications, accuracy estimates, an evaluation graph, and opening information.
 - Read explanations that name affected pieces and squares, including attacks, defenders, pawn weaknesses, exchanges, forks, and mate threats.
+- Compare what a move leaves undone with the engine alternative's concrete job. Ratings use paired search scores when available; a newly discovered forced mate still takes priority.
 - Compare the recorded game with legal analysis variations. Suggested replies are identified separately from the moves actually played.
 - Try a better move on the board, then reveal the recommended solution.
 - Copy the complete game PGN or export an explored variation separately.
@@ -27,7 +29,7 @@ The aim is practical understanding: identify the piece under pressure, the defen
 | **Use piece names** | Reads `Nxb4` as “Knight captures on b4”. Move lists and exported PGN keep standard notation. |
 | **Analysis depth** | Adjusts the amount of engine search used for game review. |
 
-Settings save locally. Explanation preferences update existing feedback without repeating engine analysis. The Coach panel scrolls internally so longer feedback does not move the navigation controls.
+Settings save locally. Explanation preferences update existing feedback without repeating engine analysis. The desktop Coach panel scrolls internally so longer feedback does not move the navigation controls. Phone summaries stay brief inside a fixed coaching bubble.
 
 ### Play against Stockfish
 
@@ -39,9 +41,9 @@ Rated opponents use Stockfish's strength controls. These are approximate engine 
 
 Responsive board sizing, themes, sound controls, keyboard navigation, and Back/Forward navigation support reviewing games on desktop and smaller screens. A live board and opening explorer are also available.
 
-Review advances one move per click with the **>** button, Right Arrow, or Space. Board arrows use consistent colors: blue for the played move, dark green for the engine's best move, and dashed red for a legal capture or check in the engine's reply to an inaccurate move. The red arrow shows a possible tactical reply, which may differ from the reply played in the game.
+Review advances one move per click with the **>** button, Right Arrow, or Space. Book, best, great, and brilliant moves hide automatic arrows. Other moves use blue for the played move, light green for the engine alternative, and dashed red for a legal tactical reply. The red arrow shows a possible capture or check, which may differ from the reply played in the game.
 
-On phones, game review uses aligned player scores, an original illustrated coach above the board, and fixed move controls. When the engine recommends a different move, swipe the coaching bubble or tap **Best** to compare it with the played move. A move matching the engine recommendation gets one explanation. The mobile summary focuses on player results and move quality, and import forms fit the screen without horizontal scrolling. PGN export, board flipping, and detailed analysis lines are available from the options menu. The desktop review workspace keeps its two-column layout.
+On phones, the home menu and game review fit the visible viewport without page scrolling. Board sizing considers both width and height, leaving room for coaching, player names, and stable move controls; landscape review places the board beside the coach. When the engine recommends a different move, swipe the coaching bubble or tap **Best** to compare it with the played move. A move matching the engine recommendation gets one explanation. The mobile summary focuses on player results and move quality, and import forms fit the screen without horizontal scrolling. PGN export, board flipping, and detailed analysis lines are available from the options menu. The desktop review workspace keeps its two-column layout.
 
 ## Quick start
 

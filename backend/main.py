@@ -6,14 +6,16 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
 import chess
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from typing import Literal
 
-from .engine.evaluator import StockfishEvaluator
+from .engine.evaluator import StockfishEvaluator, compare_played_move
 from .services.analyzer import GameAnalyzer
+from .services.analysis_stream import stream_analysis
 from .services.game_fetcher import fetch_chesscom_games, fetch_lichess_games
 from .engine.opponent import StockfishOpponent, replay_game
 
@@ -69,6 +71,15 @@ class CheckSolutionRequest(BaseModel):
     move_uci: str
     best_move_uci: str
 
+def parse_board_move(board: chess.Board, move_uci: str, best_move_uci: Optional[str] = None) -> chess.Move:
+    move = chess.Move.from_uci(move_uci)
+    if not move.promotion and board.piece_at(move.from_square) == chess.Piece(chess.PAWN, board.turn) and chess.square_rank(move.to_square) in (0, 7):
+        promotion = chess.QUEEN
+        if best_move_uci and best_move_uci[:4] == move_uci[:4] and len(best_move_uci) == 5:
+            promotion = chess.Move.from_uci(best_move_uci).promotion or chess.QUEEN
+        move = chess.Move(move.from_square, move.to_square, promotion=promotion)
+    return move
+
 @app.get("/api/status")
 def get_status():
     sf_ready = evaluator.engine is not None
@@ -80,18 +91,21 @@ def get_status():
     }
 
 @app.post("/api/analyze")
-async def analyze_game_endpoint(req: AnalyzeRequest):
+async def analyze_game_endpoint(req: AnalyzeRequest, request: Request):
     if not req.pgn or not req.pgn.strip():
         raise HTTPException(status_code=400, detail="PGN cannot be empty.")
-    try:
-        result = await analyzer.analyze_game(
-            pgn_text=req.pgn,
-            depth=req.depth,
-            use_ai=req.use_ai,
-            ollama_url=req.ollama_url,
-            ollama_model=req.ollama_model,
-            gemini_api_key=req.gemini_api_key
+    options = {
+        "pgn_text": req.pgn, "depth": req.depth, "use_ai": req.use_ai,
+        "ollama_url": req.ollama_url, "ollama_model": req.ollama_model,
+        "gemini_api_key": req.gemini_api_key,
+    }
+    if "application/x-ndjson" in request.headers.get("accept", "").lower():
+        return StreamingResponse(
+            stream_analysis(analyzer, **options), media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
         )
+    try:
+        result = await analyzer.analyze_game(**options)
         return result
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -101,11 +115,13 @@ def check_solution_endpoint(req: CheckSolutionRequest):
     """Verifies a user's attempted move during 'Retry Move' practice mode."""
     try:
         board = chess.Board(req.fen)
-        move = chess.Move.from_uci(req.move_uci)
+        if not board.is_valid():
+            raise ValueError("Invalid starting position.")
+        move = parse_board_move(board, req.move_uci, req.best_move_uci)
         if move not in board.legal_moves:
             return {"is_legal": False, "is_best": False, "message": "Illegal move."}
         
-        is_exact_best = req.move_uci == req.best_move_uci
+        is_exact_best = move.uci() == req.best_move_uci
         san = board.san(move)
 
         if is_exact_best:
@@ -129,8 +145,11 @@ def check_solution_endpoint(req: CheckSolutionRequest):
 class EvaluateMoveRequest(BaseModel):
     fen_before: str
     move_uci: str
-    history_san: Optional[List[str]] = []
-    depth: int = 14
+    start_fen: Optional[str] = None
+    history_san: Optional[List[str]] = None
+    depth: int = Field(default=14, ge=10, le=22)
+    player_elo: Optional[int] = Field(default=None, gt=0, le=4000)
+    prev_was_opponent_error: bool = False
 
 @app.post("/api/evaluate-move")
 def evaluate_move_endpoint(req: EvaluateMoveRequest):
@@ -141,13 +160,19 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
         from .engine.book import check_book_move, get_game_opening
 
         board = chess.Board(req.fen_before)
-        move = chess.Move.from_uci(req.move_uci)
-
-        # Handle auto-queen promotion if not specified
-        if not move.promotion and board.piece_at(move.from_square) and board.piece_at(move.from_square).piece_type == chess.PAWN:
-            to_rank = chess.square_rank(move.to_square)
-            if (board.turn == chess.WHITE and to_rank == 7) or (board.turn == chess.BLACK and to_rank == 0):
-                move = chess.Move(move.from_square, move.to_square, promotion=chess.QUEEN)
+        if not board.is_valid():
+            raise ValueError("Invalid starting position.")
+        if req.history_san is not None:
+            try:
+                replay = chess.Board(req.start_fen or chess.STARTING_FEN)
+                if replay.is_valid():
+                    for previous_san in req.history_san:
+                        replay.push_san(previous_san)
+                    if replay.fen() == board.fen():
+                        board = replay
+            except ValueError:
+                pass
+        move = parse_board_move(board, req.move_uci)
 
         if move not in board.legal_moves:
             return {"is_legal": False, "message": "Illegal move."}
@@ -169,6 +194,7 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
 
         from .engine.tactics import is_recapture
         is_rec = is_recapture(board_before_copy, move)
+        played_mate = None
 
         if is_book:
             played_win_pct = 50.0
@@ -195,7 +221,7 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
             move_accuracy = 100.0
         else:
             # 1. Evaluate board before move with Stockfish
-            eval_before = evaluator.evaluate_position(board_before_copy, depth=min(req.depth, 16), multipv=2)
+            eval_before = evaluator.evaluate_position(board_before_copy, depth=req.depth, multipv=2)
             best_move_info = eval_before.get("best_move")
             best_uci = best_move_info["move_uci"] if best_move_info else move.uci()
             best_san = best_move_info["move_san"] if best_move_info else san
@@ -205,17 +231,25 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
             if board.is_checkmate():
                 played_win_pct = 100.0
                 played_cp = 10000
+                played_mate = 0
                 eval_after = None
             elif move.uci() == best_uci:
                 played_win_pct = best_win_pct
                 played_cp = best_cp
+                played_mate = best_move_info.get('mate') if best_move_info else None
                 eval_after = None
             else:
-                eval_after = evaluator.evaluate_position(board, depth=min(req.depth, 16), multipv=1)
-                opp_win_pct = eval_after.get("win_percent", 50.0)
-                played_win_pct = round(100.0 - opp_win_pct, 1)
-                opp_cp = eval_after.get("eval_cp", 0)
-                played_cp = -opp_cp if opp_cp is not None else 0
+                eval_after = evaluator.evaluate_position(board, depth=req.depth, multipv=2)
+                eval_before, played_info = compare_played_move(
+                    evaluator, board_before_copy, move, eval_before, eval_after, req.depth)
+                best_move_info = eval_before['best_move']
+                best_uci = best_move_info['move_uci']
+                best_san = best_move_info['move_san']
+                best_win_pct = best_move_info['win_percent']
+                best_cp = best_move_info['cp']
+                played_cp = played_info['cp']
+                played_win_pct = played_info['win_percent']
+                played_mate = played_info.get('mate')
 
             classification_data = classify_move(
                 board_before=board_before_copy,
@@ -228,7 +262,10 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
                 played_cp=played_cp,
                 best_cp=best_cp,
                 is_book_move=is_book,
-                is_recapture_move=is_rec
+                is_recapture_move=is_rec,
+                played_mate=played_mate,
+                player_elo=req.player_elo,
+                prev_was_opponent_blunder=req.prev_was_opponent_error
             )
             c_key = classification_data["classification"]
             win_loss = classification_data.get("win_loss", 0.0)
@@ -246,7 +283,8 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
             best_move_obj=best_move_info,
             eval_after_obj=eval_after,
             classification=c_key,
-            opening_info=book_info or opening_info
+            opening_info=book_info or opening_info,
+            sacrifice_info=classification_data.get('sacrifice')
         )
 
         # Calculate perspective-consistent evaluations (M2)
@@ -257,15 +295,8 @@ def evaluate_move_endpoint(req: EvaluateMoveRequest):
             played_mate = 0
             white_mate = 0
             white_cp = 10000 if color == "white" else -10000
-        elif eval_after is not None and eval_after.get("eval_mate") is not None:
-            opp_mate = eval_after.get("eval_mate")
-            played_mate = -opp_mate
-            white_mate = played_mate if color == "white" else -played_mate
-            white_cp = played_cp if color == "white" else -played_cp
         else:
-            raw_mate = eval_before.get("eval_mate")
-            played_mate = raw_mate
-            white_mate = (raw_mate if color == "white" else -raw_mate) if raw_mate is not None else None
+            white_mate = (played_mate if color == "white" else -played_mate) if played_mate is not None else None
             white_cp = played_cp if color == "white" else -played_cp
 
         return {

@@ -195,12 +195,12 @@ def exchange_continuation(before, line):
     recovered.push(recovery['move'])
     if any(answer.to_square == recovery['move'].to_square and recovered.is_capture(answer) for answer in recovered.legal_moves):
         return None
-    notation = ' '.join(step['san'] for step in line[:3])
-    text = f"In the engine line, {notation} trades queens and wins the {chess.piece_name(payoff.piece_type)} on {chess.square_name(payoff_square)}."
+    text = f"The suggested line trades queens and wins the {chess.piece_name(payoff.piece_type)} on {chess.square_name(payoff_square)}."
     targets = [square for square in attacks(recovered, recovery['move'].to_square)
                if recovered.piece_at(square) == chess.Piece(chess.ROOK, not mover.color)]
     if targets:
-        text = text.rstrip('.') + f"; {recovery['san']} also attacks the rook on {chess.square_name(targets[0])}."
+        recapturer = chess.piece_name(recovery['before'].piece_at(recovery['move'].from_square).piece_type)
+        text = text.rstrip('.') + f"; your {recapturer} then attacks the rook on {chess.square_name(targets[0])}."
     return {'text': text, 'line': [step['san'] for step in line[:3]], 'label': 'Test the exchange'}
 
 
@@ -221,7 +221,7 @@ def queen_capture_trade(before, move):
             info = {'pv_san': [before.san(move), after.san(reply), trial.san(recovery)]}
             trade = exchange_continuation(before, legal_line(before, info))
             if trade:
-                trade['text'] = trade['text'].replace('In the engine line,', 'A possible line,', 1)
+                trade['text'] = trade['text'].replace('The suggested line', 'A possible line', 1)
                 return trade
     return None
 
@@ -263,10 +263,72 @@ def best_purpose(before, move, best_line):
                 return structure
             victim = before.piece_at(move.to_square)
             if victim and victim.piece_type == piece.piece_type:
-                return f"Exchanges {chess.piece_name(piece.piece_type)}s on {chess.square_name(move.to_square)} if {reply['san']} recaptures."
+                return f"Offers a {chess.piece_name(piece.piece_type)} trade on {chess.square_name(move.to_square)}."
             captured = move.to_square + (-8 if color else 8) if before.is_en_passant(move) else move.to_square
-            return f"{san} takes the {short_piece(before, captured)} before {reply['san']} recaptures."
+            if victim and piece.piece_type in (chess.KNIGHT, chess.BISHOP) and victim.piece_type in (chess.KNIGHT, chess.BISHOP):
+                return f"Trades your {chess.piece_name(piece.piece_type)} for the {short_piece(before, captured)}."
+            return concise_effect(before, move, {'move_uci': reply['move'].uci()})
     return concise_effect(before, move)
+
+
+def pawn_exchange_pressure(before, after, best_move, replies, best_line):
+    """Prove a pawn exchange opens a slider's attack in the suggested line.
+
+    Compare the same slider landing with the played position. An immediately
+    recapturable pawn is an exchange opportunity, not a free pawn loss.
+    """
+    mover = before.piece_at(best_move.from_square)
+    victim = before.piece_at(best_move.to_square)
+    if (mover.piece_type != chess.PAWN or not victim or victim.piece_type != chess.PAWN
+            or before.is_en_passant(best_move) or len(best_line) < 3
+            or best_line[0]['move'] != best_move):
+        return None
+    recovery, arrival = best_line[1:3]
+    recapturer = recovery['before'].piece_at(recovery['move'].from_square)
+    slider = arrival['before'].piece_at(arrival['move'].from_square)
+    if (not recapturer or recapturer.piece_type != chess.PAWN
+            or recovery['move'].to_square != best_move.to_square
+            or not recovery['before'].is_capture(recovery['move'])
+            or not slider or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN)
+            or after.piece_at(arrival['move'].from_square) != slider
+            or after.piece_at(best_move.from_square) != mover
+            or best_move.from_square not in chess.SquareSet(chess.between(arrival['move'].to_square, best_move.to_square))):
+        return None
+    blocked = after.copy()
+    blocked.turn = before.turn
+    if arrival['move'] not in blocked.legal_moves:
+        return None
+    blocked.push(arrival['move'])
+    opened = arrival['before'].copy()
+    opened.push(arrival['move'])
+    target = best_move.to_square
+    if target not in attacks(opened, arrival['move'].to_square) or target in attacks(blocked, arrival['move'].to_square):
+        return None
+    targets = [target] + sorted(square for square in attacks(opened, arrival['move'].to_square)
+                               if square != target and opened.piece_at(square) == chess.Piece(chess.PAWN, not before.turn))[:1]
+    blocker = chess.square_name(best_move.from_square)
+    played = f"Keeps {blocker} blocking your {chess.piece_name(slider.piece_type)}'s attack on {chess.square_name(target)}."
+    # Only describe an equal exchange when both captures actually replay legally.
+    if len(replies) >= 2:
+        capture, recapture = replies[:2]
+        taken = after.piece_at(capture['move'].to_square)
+        taker = after.piece_at(capture['move'].from_square)
+        if (taken == mover and taker and taker.piece_type == chess.PAWN
+                and capture['move'].to_square == best_move.from_square
+                and after.is_capture(capture['move'])
+                and recapture['move'].to_square == capture['move'].to_square
+                and recapture['before'].is_capture(recapture['move'])):
+            capture_san = ('...' if not after.turn else '') + capture['san']
+            recapture_san = ('...' if not recapture['before'].turn else '') + recapture['san']
+            played = played.rstrip('.') + f"; {capture_san} {recapture_san} is an equal trade."
+    target_name = 'pawns' if len(targets) > 1 else 'pawn'
+    best = f"Clears {blocker}; after the pawn exchange, {arrival['san']} attacks the {target_name} on {joined(chess.square_name(square) for square in targets)}."
+    return {'theme': 'Open pressure after an exchange', 'played': played, 'best': best,
+            'lesson': 'A safe pawn exchange can still miss a stronger way to open an attack.',
+            'evidence': ['The suggested pawn exchange clears the diagonal; the played position still has a pawn blocking it.',
+                         'The suggested continuation is legal; the opponent can choose other replies.'],
+            'comparison_line': [step['san'] for step in best_line[:3]],
+            'squares': [blocker, *[chess.square_name(square) for square in targets]]}
 
 
 def attack_comparison(before, after, played_move, best_after, best_move, replies, best_line):
@@ -274,6 +336,9 @@ def attack_comparison(before, after, played_move, best_after, best_move, replies
     color = before.turn
     played_san = before.san(played_move)
     best_san = before.san(best_move)
+    pressure = pawn_exchange_pressure(before, after, best_move, replies, best_line)
+    if pressure:
+        return pressure
     if replies:
         first = replies[0]
         reply_after = after.copy()
@@ -339,10 +404,32 @@ def attack_comparison(before, after, played_move, best_after, best_move, replies
         captured_square = best_move.to_square + (-8 if color else 8) if before.is_en_passant(best_move) else best_move.to_square
         captured = before.piece_at(captured_square)
         if captured and after.piece_at(captured_square) == captured and best_move.from_square in attacks(before, captured_square) and after.piece_at(best_move.from_square) == before.piece_at(best_move.from_square):
+            mover = before.piece_at(best_move.from_square)
             targets = [sq for sq in attacks(best_after, best_move.to_square)
                        if best_after.piece_at(sq) and best_after.piece_at(sq).color != color
                        and best_after.piece_at(sq).piece_type not in (chess.KING, chess.PAWN)]
             targets.sort(key=lambda sq: -best_after.piece_at(sq).piece_type)
+            safe_pawn_exchange = False
+            if mover.piece_type == captured.piece_type == chess.PAWN:
+                capture = chess.Move(captured_square, best_move.from_square)
+                if capture not in after.legal_moves:
+                    return None
+                traded = after.copy()
+                traded.push(capture)
+                safe_pawn_exchange = any(move.to_square == capture.to_square and traded.is_capture(move) for move in traded.legal_moves)
+                if safe_pawn_exchange and not targets:
+                    return None
+            if safe_pawn_exchange:
+                played = f"Misses a capture that attacks the {short_piece(best_after, targets[0])}."
+                if (replies and after.is_capture(replies[0]['move'])
+                        and after.piece_at(replies[0]['move'].to_square)
+                        and after.piece_at(replies[0]['move'].to_square).piece_type >= chess.KNIGHT):
+                    played = reply_purpose(after, replies)
+                return {'theme': 'Create a counterattack', 'played': played,
+                        'best': f"{best_san} captures the pawn on {chess.square_name(captured_square)} and attacks the {short_piece(best_after, targets[0])}.",
+                        'lesson': 'Compare what a pawn capture attacks, not just which pawn it takes.',
+                        'evidence': ['The threatened pawn has a legal recapture; the alternative creates a new piece attack.'],
+                        'squares': [chess.square_name(captured_square), chess.square_name(targets[0])]}
             best = f"{best_san} removes that attacker" + (f" and attacks the {short_piece(best_after, targets[0])}." if targets else '.')
             return {'theme': 'Resolve the attack',
                     'played': f"Leaves your {short_piece(after, best_move.from_square)} under attack by the {short_piece(before, captured_square)}.",
@@ -382,7 +469,7 @@ def escape_comparison(before, after, best_after, best_move):
     attacker = attackers[0]
     return {'theme': 'Resolve the attack',
             'played': f"Leaves the {short_piece(after, origin)} attacked by the pawn on {chess.square_name(attacker)}.",
-            'best': f"{before.san(best_move)} moves that {chess.piece_name(piece.piece_type)} out of the pawn's attack. {concise_effect(before, best_move)}",
+            'best': f"Moves your {chess.piece_name(piece.piece_type)} away from the attacking pawn on {chess.square_name(attacker)}.",
             'lesson': 'Before taking elsewhere, check whether an attacked piece still needs a move.',
             'evidence': [f"The pawn attacks {chess.square_name(origin)} before and after your move."], 'squares': [chess.square_name(origin), chess.square_name(attacker)]}
 
@@ -399,7 +486,11 @@ def pawn_prevention(before, after, best_after, best_move):
         probe = after.copy()
         enemy_san = probe.san(enemy_move)
         probe.push(enemy_move)
-        targets = [sq for sq in attacks(probe, enemy_move.to_square) if probe.piece_at(sq) and probe.piece_at(sq).color == color and probe.piece_at(sq).piece_type >= chess.KNIGHT]
+        targets = [sq for sq in attacks(probe, enemy_move.to_square)
+                   if probe.piece_at(sq) and probe.piece_at(sq).color == color
+                   and chess.KNIGHT <= probe.piece_at(sq).piece_type <= chess.QUEEN
+                   and not (probe.piece_at(sq).piece_type == enemy.piece_type
+                            and chess.Move(sq, enemy_move.to_square) in probe.legal_moves)]
         if not targets or enemy_move not in best_after.legal_moves:
             continue
         defended = best_after.copy()
@@ -411,7 +502,7 @@ def pawn_prevention(before, after, best_after, best_move):
         best_san = before.san(best_move)
         return {'theme': 'Prevent the opponent’s plan',
                 'played': f"Leaves {enemy_san} available to attack your {short_piece(probe, target)}.",
-                'best': f"{best_san} controls {chess.square_name(enemy_move.to_square)}: {enemy_san} can then be met by {defended.san(captures[0])}.",
+                'best': f"Guards {chess.square_name(enemy_move.to_square)} against a {chess.piece_name(enemy.piece_type)} attack on your {short_piece(probe, target)}.",
                 'lesson': 'A useful quiet pawn move can deny an attacking square before a threat arrives.',
                 'evidence': [f"{best_san} {enemy_san} {defended.san(captures[0])} is a legal illustration, not a forced line."],
                 'squares': [chess.square_name(enemy_move.to_square), chess.square_name(target)]}
@@ -506,7 +597,7 @@ def recapture_comparison(before, after, played_move, best_after, best_move):
 
 def exchange_fork_comparison(before, after, played_move, best_after, best_move, replies, best_line):
     """Prefer a verified major-piece fork to an incidental pawn-shield change."""
-    if not replies or not after.is_capture(replies[0]['move']) or replies[0]['move'].to_square != played_move.to_square:
+    if not replies:
         return None
     offered = after.piece_at(played_move.to_square)
     if best_after.piece_at(played_move.to_square) == offered:
@@ -524,15 +615,19 @@ def exchange_fork_comparison(before, after, played_move, best_after, best_move, 
         if len(targets) < 2:
             continue
         line = ' '.join(reply['san'] for reply in replies[:index + 1])
-        exchange = (index >= 2 and after.piece_at(replies[0]['move'].from_square).piece_type == offered.piece_type
+        exchange = (index >= 2 and after.is_capture(replies[0]['move'])
+                    and replies[0]['move'].to_square == played_move.to_square
+                    and after.piece_at(replies[0]['move'].from_square).piece_type == offered.piece_type
                     and replies[1]['before'].is_capture(replies[1]['move'])
                     and replies[1]['move'].to_square == played_move.to_square)
         context = f" after the {chess.piece_name(offered.piece_type)} exchange" if exchange else ' in the engine line'
         played = f"Allows {step['san']}{context}, forking your {short_piece(forked, targets[0])} and {short_piece(forked, targets[1])}."
         kept = best_after.piece_at(played_move.from_square) == before.piece_at(played_move.from_square)
-        best = (f"Keeps your {short_piece(best_after, played_move.from_square)} away from that exchange. " if kept else '') + best_purpose(before, best_move, best_line)
+        hazard = 'exchange' if exchange else 'fork'
+        best = (f"Keeps your {short_piece(best_after, played_move.from_square)} away from that {hazard}. "
+                if kept and (exchange or played_move.to_square in targets) else '') + best_purpose(before, best_move, best_line)
         return {'theme': 'Avoid the fork', 'played': played, 'best': best,
-                'lesson': 'After an exchange, check whether a knight can attack your queen and rook together.',
+                'lesson': 'Check whether the continuation lets one piece attack your queen and rook together.',
                 'evidence': [f"{before.san(played_move)} {line} is a legal engine continuation, not a forced line."],
                 'squares': [chess.square_name(target) for target in targets[:2]]}
     return None
@@ -569,6 +664,17 @@ def exchange_cost(before, played_move, replies, best_move, best_line):
 def king_shield_comparison(before, after, best_after, best_move, replies, best_line):
     color = before.turn
     king = before.king(color)
+    if (after.king(color) != king and not before.is_castling(after.peek())
+            and before.has_castling_rights(color) and not after.has_castling_rights(color)
+            and best_after.has_castling_rights(color) and replies
+            and after.gives_check(replies[0]['move'])):
+        square = chess.square_name(after.king(color))
+        return {'theme': 'King safety',
+                'played': f"Exposes your king on {square} to {replies[0]['san']} and gives up castling rights.",
+                'best': f"{before.san(best_move)} keeps your king on {chess.square_name(king)} and preserves castling rights.",
+                'lesson': 'Compare king safety and forcing checks before giving up castling rights.',
+                'evidence': [f"{replies[0]['san']} is a legal check after the king move."],
+                'squares': [square, chess.square_name(king)]}
     if chess.square_file(king) not in (1, 2, 6, 7) or after.king(color) != king:
         return None
     shield_rank = chess.square_rank(king) + (1 if color else -1)
@@ -630,9 +736,9 @@ def continuation_purpose(before, best_move, best_line):
                    and follow.piece_at(sq).piece_type in (chess.QUEEN, chess.ROOK)]
         if targets:
             target = max(targets, key=lambda sq: follow.piece_at(sq).piece_type)
-            return f"In the engine line, {before.san(best_move)} follows {best_line[index - 1]['san']} with {step['san']}, attacking the {short_piece(follow, target)}."
+            return f"In the suggested line, your {chess.piece_name(follow.piece_at(destination).piece_type)} reaches {chess.square_name(destination)} to attack the {short_piece(follow, target)}."
         if follow.is_check():
-            return f"In the engine line, {before.san(best_move)} leads to {step['san']}, checking the king on {chess.square_name(follow.king(follow.turn))}."
+            return f"In the suggested line, your {chess.piece_name(follow.piece_at(destination).piece_type)} reaches {chess.square_name(destination)} with {'checkmate' if follow.is_checkmate() else 'check'} against the king on {chess.square_name(follow.king(follow.turn))}."
     return best_purpose(before, best_move, best_line)
 
 
@@ -654,12 +760,29 @@ def reply_purpose(after, replies):
         already_taken = previous.piece_at(last.to_square) if last and previous.is_capture(last) else None
         paid_for = already_taken and values.get(already_taken.piece_type, 0) >= values[victim.piece_type] - 60
         if recaptures and not paid_for and values[victim.piece_type] - values[attacker.piece_type] >= 150:
-            recap = replies[1]['san'] if len(replies) > 1 and replies[1]['move'] in recaptures else traded.san(recaptures[0])
-            return f"Allows {first['san']}; {recap} would trade your {chess.piece_name(victim.piece_type)} for a {chess.piece_name(attacker.piece_type)}."
+            return f"Allows your {short_piece(after, move.to_square)} to be traded for a {chess.piece_name(attacker.piece_type)}."
         if len(replies) > 1 and replies[1]['move'] in recaptures:
+            recovery = replies[1]
+            recovered = traded.copy()
+            recovered.push(recovery['move'])
+            if len(replies) > 2:
+                followup = replies[2]['move']
+                if (followup in recovered.legal_moves and recovered.is_capture(followup)
+                        and followup.to_square == recovery['move'].to_square):
+                    taker = chess.piece_name(recovered.piece_at(followup.from_square).piece_type)
+                    lost = chess.piece_name(recovered.piece_at(followup.to_square).piece_type)
+                    trade = chess.piece_name(victim.piece_type) if attacker.piece_type == victim.piece_type else f"{chess.piece_name(attacker.piece_type)}-for-{chess.piece_name(victim.piece_type)}"
+                    return f"Allows a {trade} trade on {chess.square_name(move.to_square)}; the {taker} can then take your {lost} there."
+            recapturing = traded.piece_at(recovery['move'].from_square)
+            if recapturing.piece_type == chess.PAWN:
+                pawns = sorted(recovered.pieces(chess.PAWN, recapturing.color) & chess.SquareSet(chess.BB_FILES[chess.square_file(move.to_square)]))
+                if len(pawns) > 1:
+                    neighbour = min((square for square in pawns if square != move.to_square), key=lambda square: abs(square - move.to_square))
+                    squares = joined(chess.square_name(square) for square in sorted((move.to_square, neighbour)))
+                    return f"Allows a {chess.piece_name(attacker.piece_type)}-for-{chess.piece_name(victim.piece_type)} trade on {chess.square_name(move.to_square)}, leaving doubled pawns on {squares}."
             if attacker.piece_type == victim.piece_type:
-                return f"Offers a {chess.piece_name(victim.piece_type)} exchange: {opponent} can play {first['san']}; {replies[1]['san']} recaptures."
-            return f"Allows {opponent} to play {first['san']}, taking your {short_piece(after, move.to_square)}; {replies[1]['san']} recaptures."
+                return f"Offers a {chess.piece_name(victim.piece_type)} trade on {chess.square_name(move.to_square)}."
+            return f"Allows a {chess.piece_name(attacker.piece_type)}-for-{chess.piece_name(victim.piece_type)} trade on {chess.square_name(move.to_square)}{', with check' if after.gives_check(move) else ''}."
         if recaptures:
             return f"Allows {opponent} to play {first['san']}, taking your {short_piece(after, move.to_square)}; {traded.san(recaptures[0])} can recapture."
     return f"{opponent} could play {first['san']}."
@@ -730,8 +853,181 @@ def mate_prevention(before, after, played_move, best_after, best_move, replies, 
         played_text = f"Stops defending {chess.square_name(reply.to_square)} with your {chess.piece_name(mover.piece_type)}, allowing {after.san(reply)}."
     return {'theme': 'Prevent checkmate', 'played': played_text, 'best': best,
             'lesson': 'Before moving a defender, check whether your opponent can reach your back rank.',
-            'evidence': [f"{best_san} {reply_san} {save_san} is legal: the mating queen can be captured."],
+            'evidence': [f"{best_san} {reply_san} {save_san} is legal: the mating {chess.piece_name(after.piece_at(reply.from_square).piece_type)} can be captured."],
             'comparison_line': [best_san, reply_san, save_san], 'squares': [chess.square_name(reply.to_square)]}
+
+
+def opportunity_comparison(before, after, played_move, best_after, best_move, replies, best_line):
+    """Explain a verified job the alternative does and the played move leaves undone.
+
+    Prefer the opponent's actual PV threat, then a changed defender or attack.
+    An added guard is not claimed to win material or prevent every continuation.
+    """
+    color = before.turn
+    best_san = before.san(best_move)
+    best_pawn_trade = queen_pawn_trade(before, best_move)
+    best_exchange = exchange_continuation(before, best_line)
+    def compare_jobs():
+        from .purpose import complete_effect
+        best_effect = continuation_purpose(before, best_move, best_line).rstrip('.')
+        enriched = complete_effect(before, best_move)['text'].rstrip('.')
+        if (not before.is_capture(best_move) and not best_pawn_trade
+                and not best_exchange
+                and not best_effect.startswith(('In the engine line', 'In the suggested line', 'A possible line')) and len(enriched.split()) <= 24):
+            best_effect = enriched
+        material_reply = replies and after.is_capture(replies[0]['move']) and after.piece_at(replies[0]['move'].to_square)
+        reply_info = {'move_uci': replies[0]['move'].uci()} if replies else None
+        played_effect = concise_effect(before, played_move, reply_info).rstrip('.')
+        if material_reply and not before.is_capture(played_move) and after.piece_at(replies[0]['move'].to_square).piece_type >= chess.KNIGHT:
+            played_effect = reply_purpose(after, replies).rstrip('.')
+        played_exchange = exchange_continuation(before, legal_line(before, {'pv_san': [before.san(played_move)] + [step['san'] for step in replies]}))
+        if played_exchange:
+            played_effect = played_exchange['text'].rstrip('.')
+        # Each card has one job: the consequence here, the alternative there.
+        # Do not append the entire best-card explanation to an adequate fact.
+        comparison = played_effect + '.'
+        if (played_effect != best_effect and not before.is_capture(played_move)
+                and not before.is_castling(played_move) and not material_reply and not played_exchange
+                and not best_pawn_trade
+                and not played_effect.startswith(('Allows ', 'Offers ', 'Trades ', 'Leaves ', 'Promotes '))):
+            # The missed job is the lesson. Routine narration of the played move
+            # only adds a second paragraph when piece names expand the notation.
+            if best_effect.startswith(('In the engine line', 'In the suggested line', 'A possible line', 'If ', best_san + ' ')):
+                comparison = f"Misses {best_san}. {best_effect}."
+            else:
+                comparison = f"Misses {best_san}, which {best_effect[0].lower() + best_effect[1:]}."
+        return {'theme': 'Compare useful jobs', 'played': comparison, 'best': best_effect + '.',
+                'evidence': ['These are verified move effects; a forced punishment is not established.'],
+                'squares': [], 'comparison_only': True}
+
+    material_reply = replies and after.is_capture(replies[0]['move']) and after.piece_at(replies[0]['move'].to_square)
+    if (before.is_capture(best_move) or best_pawn_trade
+            or (material_reply and after.piece_at(replies[0]['move'].to_square).piece_type >= chess.KNIGHT)):
+        return compare_jobs()
+    # Moving a bishop out too early can expose its home pawn to a queen attack.
+    # Verify the same reply in both positions and a genuinely retained defender.
+    if replies and not after.is_capture(replies[0]['move']):
+        reply = replies[0]['move']
+        if reply in best_after.legal_moves:
+            probe = after.copy()
+            probe.push(reply)
+            defended = best_after.copy()
+            defended.push(reply)
+            for target in sorted(attacks(probe, reply.to_square)):
+                piece = probe.piece_at(target)
+                if (piece and piece.color == color and piece.piece_type != chess.KING
+                        and defended.piece_at(target) == piece
+                        and not guards(probe, color, target) and guards(defended, color, target)):
+                    defender = min(guards(defended, color, target))
+                    retained = defender in guards(before, color, target)
+                    defence = (f"Keeps the {short_piece(defended, defender)} defending {chess.square_name(target)} against that attack."
+                               if retained else f"Lets the {short_piece(defended, defender)} defend {chess.square_name(target)} against that attack.")
+                    return {'theme': 'Keep a defender' if retained else 'Open a defence',
+                            'played': f"Leaves your {short_piece(after, target)} unprotected against {replies[0]['san']}.",
+                            'best': defence,
+                            'evidence': [f"{replies[0]['san']} attacks {chess.square_name(target)}; {best_san} supplies a legal defender."],
+                            'squares': [chess.square_name(target), chess.square_name(defender)]}
+    unguarded = [target for target in attacks(best_after, best_move.to_square)
+                 if best_after.piece_at(target) and best_after.piece_at(target).color != color
+                 and best_after.piece_at(target).piece_type != chess.KING
+                 and after.piece_at(target) == best_after.piece_at(target)
+                 and not guards(best_after, not color, target) and not guards(after, color, target)]
+    if unguarded:
+        target = max(unguarded, key=lambda sq: best_after.piece_at(sq).piece_type)
+        return {'theme': 'Create pressure',
+                'played': f"Misses attacking the unprotected {short_piece(best_after, target)}.",
+                'best': f"Attacks the unprotected {short_piece(best_after, target)}, threatening a capture.",
+                'evidence': [f"{best_san} creates an attack that your move does not."],
+                'squares': [chess.square_name(target)]}
+    if before.piece_at(best_move.from_square).piece_type == chess.PAWN:
+        chased = [target for target in attacks(best_after, best_move.to_square)
+                  if best_after.piece_at(target) and best_after.piece_at(target).color != color
+                  and chess.KNIGHT <= best_after.piece_at(target).piece_type <= chess.QUEEN
+                  and after.piece_at(target) == best_after.piece_at(target)
+                  and not guards(after, color, target)]
+        if chased:
+            target = max(chased, key=lambda sq: best_after.piece_at(sq).piece_type)
+            from .purpose import complete_effect
+            return {'theme': 'Chase an attacker',
+                    'played': f"Misses {best_san}, which chases the {short_piece(best_after, target)}.",
+                    'best': complete_effect(before, best_move)['text'],
+                    'evidence': [f"{best_san} attacks {chess.square_name(target)} with a pawn."],
+                    'squares': [chess.square_name(target)]}
+    for target, piece in sorted(after.piece_map().items(), key=lambda item: -item[1].piece_type):
+        if piece.color != color or piece.piece_type == chess.KING or best_after.piece_at(target) != piece:
+            continue
+        enemy = guards(after, not color, target)
+        added = guards(best_after, color, target) - guards(after, color, target)
+        if (enemy and added and len(guards(after, color, target)) <= 1
+                and len(guards(best_after, color, target)) > len(guards(after, color, target))):
+            attacker = min(enemy, key=lambda sq: after.piece_at(sq).piece_type)
+            return {'theme': 'Strengthen a defender',
+                    'played': f"Misses extra protection for your {short_piece(after, target)} against the {short_piece(after, attacker)}.",
+                    'best': f"Adds a defender to {chess.square_name(target)}, supporting it against the {short_piece(after, attacker)}.",
+                    'evidence': [f"{best_san} adds a legal defender to the attacked piece on {chess.square_name(target)}."],
+                    'squares': [chess.square_name(target), chess.square_name(attacker)]}
+    targets = [target for target in attacks(best_after, best_move.to_square)
+               if best_after.piece_at(target) and best_after.piece_at(target).color != color
+               and best_after.piece_at(target).piece_type != chess.KING
+               and after.piece_at(target) == best_after.piece_at(target)
+               and not guards(after, color, target)]
+    targets.sort(key=lambda sq: (bool(guards(best_after, not color, sq)), -best_after.piece_at(sq).piece_type))
+    if targets:
+        target = targets[0]
+        vulnerable = not guards(best_after, not color, target)
+        purpose = best_purpose(before, best_move, best_line)
+        if chess.square_name(target) not in purpose:
+            purpose = f"Attacks the {short_piece(best_after, target)}, making it a target."
+        return {'theme': 'Create pressure',
+                'played': f"Misses attacking the {'unprotected ' if vulnerable else ''}{short_piece(best_after, target)}.",
+                'best': purpose,
+                'evidence': [f"The alternative attacks {chess.square_name(target)}; your move does not."],
+                'squares': [chess.square_name(target)]}
+    piece = before.piece_at(best_move.from_square)
+    home = 0 if color else 7
+    centre = {chess.D4, chess.E4, chess.D5, chess.E5}
+    new_centre = (attacks(best_after, best_move.to_square) & centre) - {
+        sq for sq in centre if guards(after, color, sq)}
+    if (piece.piece_type in (chess.KNIGHT, chess.BISHOP)
+            and chess.square_rank(best_move.from_square) == home
+            and after.piece_at(best_move.from_square) == piece and new_centre):
+        target = min(new_centre)
+        return {'theme': 'Develop with a target',
+                'played': f"Leaves the {chess.piece_name(piece.piece_type)} on {chess.square_name(best_move.from_square)} undeveloped and {chess.square_name(target)} uncontrolled.",
+                'best': f"Develops that {chess.piece_name(piece.piece_type)} to control {chess.square_name(target)}, restricting the opponent's central advance.",
+                'evidence': [f"The developing piece newly controls {chess.square_name(target)}."],
+                'squares': [chess.square_name(best_move.from_square), chess.square_name(target)]}
+    # Describe an actual difference without inventing a forced tactical punishment.
+    return compare_jobs()
+
+
+def delayed_exchange_cost(before, after, replies, best_move, best_line):
+    """A pawn exchange can open a line that costs a rook or queen next."""
+    if len(replies) < 4:
+        return None
+    loss, recovery = replies[2:4]
+    victim = loss['before'].piece_at(loss['move'].to_square)
+    attacker = loss['before'].piece_at(loss['move'].from_square)
+    if (not victim or victim.color != before.turn or victim.piece_type not in (chess.ROOK, chess.QUEEN)
+            or not recovery['before'].is_capture(recovery['move'])
+            or recovery['move'].to_square != loss['move'].to_square):
+        return None
+    from .tactics import PIECE_VALUES
+    def balance(board):
+        return sum(PIECE_VALUES[p.piece_type] * (1 if p.color == before.turn else -1)
+                   for p in board.piece_map().values())
+    recovered = recovery['before'].copy()
+    recovered.push(recovery['move'])
+    if balance(before) - balance(recovered) < 150 or PIECE_VALUES[victim.piece_type] <= PIECE_VALUES[attacker.piece_type]:
+        return None
+    if loss['move'] in after.legal_moves:
+        return None
+    return {'theme': 'Exchange cost',
+            'played': f"In the engine line, {' '.join(step['san'] for step in replies[:4])} costs your {chess.piece_name(victim.piece_type)} for a {chess.piece_name(attacker.piece_type)}.",
+            'best': best_purpose(before, best_move, best_line),
+            'lesson': 'Look beyond the first pawn exchange for attacks on your more valuable pieces.',
+            'evidence': ['This is a legal engine continuation; other replies are possible.'],
+            'squares': [chess.square_name(loss['move'].to_square)]}
 
 
 def apply_teaching(before, played_move, best_info, reply_info, classification, explanation):
@@ -765,6 +1061,10 @@ def apply_teaching(before, played_move, best_info, reply_info, classification, e
     direct = explanation['why_played'].startswith(('Allows ', 'Removes '))
     if different and direct:
         cause = mate_prevention(before, after, played_move, best_after, best_move, replies, explanation['why_played'])
+    if different and problem and not direct and not cause:
+        cause = delayed_exchange_cost(before, after, replies, best_move, best_line)
+    if different and problem and not direct and not cause:
+        cause = exchange_fork_comparison(before, after, played_move, best_after, best_move, replies, best_line)
     if different and not direct and not cause:
         cause = pawn_hole_comparison(before, after, played_move, best_after, best_move)
     if different and not direct and not cause:
@@ -773,8 +1073,6 @@ def apply_teaching(before, played_move, best_info, reply_info, classification, e
         cause = escape_comparison(before, after, best_after, best_move)
     if different and problem and not direct and not cause:
         cause = attack_comparison(before, after, played_move, best_after, best_move, replies, best_line)
-    if different and problem and not direct and not cause:
-        cause = exchange_fork_comparison(before, after, played_move, best_after, best_move, replies, best_line)
     if different and problem and not direct and not cause:
         cause = exchange_cost(before, played_move, replies, best_move, best_line)
     if different and problem and not direct and not cause:
@@ -831,29 +1129,16 @@ def apply_teaching(before, played_move, best_info, reply_info, classification, e
                      'best': best_purpose(before, best_move, best_line),
                      'lesson': 'Develop with a purpose: free the king to castle, rather than spend a move elsewhere.',
                      'evidence': [f"{best_san} makes {available_castling(best_after, before.turn)[0]} legal."], 'squares': [chess.square_name(best_move.from_square)]}
+    if different and not direct and not cause:
+        cause = opportunity_comparison(before, after, played_move, best_after, best_move, replies, best_line)
+        if not problem:
+            cause['played'] = explanation['why_played']
     if cause:
         explanation['why_played'] = cause.pop('played')
         explanation['why_best'] = cause.pop('best')
         teaching.update(cause)
         if not problem:
             teaching['label'] = 'Trade-off'
-    elif different and problem and not direct:
-        # A concrete alternative is honest when the exact causal motif is unverified.
-        purpose = continuation_purpose(before, best_move, best_line)
-        material_reply = (replies and after.is_capture(replies[0]['move']) and after.piece_at(replies[0]['move'].to_square)
-                          and after.piece_at(replies[0]['move'].to_square).piece_type >= chess.KNIGHT)
-        if before.is_capture(played_move) and material_reply and replies[0]['move'].to_square == played_move.to_square:
-            victim = before.piece_at(played_move.to_square)
-            mover = before.piece_at(played_move.from_square)
-            if victim and victim.piece_type == mover.piece_type:
-                material_reply = False
-        explanation['why_played'] = reply_purpose(after, replies) if material_reply else concise_effect(before, played_move, reply_info)
-        explanation['why_best'] = purpose
-        teaching.update({'theme': 'Compare plans', 'label': 'Main effect',
-                         'lesson': 'Compare the engine line with your line; the evaluation alone does not establish the cause.',
-                         'evidence': ['No specific tactical loss or structural cause was verified for this move.']})
-    elif different and not direct:
-        explanation['why_best'] = best_purpose(before, best_move, best_line)
     exchange = exchange_continuation(before, best_line)
     trade = exchange or queen_capture_trade(before, best_move) or queen_pawn_trade(before, best_move) or king_flight(before, best_move)
     if trade and not different:

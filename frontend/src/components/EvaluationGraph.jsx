@@ -1,4 +1,13 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+
+const width = 800;
+const height = 110;
+const paddingX = 10;
+const paddingY = 10;
+const graphWidth = width - paddingX * 2;
+const graphHeight = height - paddingY * 2;
+const zeroY = paddingY + graphHeight / 2;
+const maxEval = 8.0;
 
 export default function EvaluationGraph({
   positions = [],
@@ -8,60 +17,53 @@ export default function EvaluationGraph({
   const containerRef = useRef(null);
   const [hoverData, setHoverData] = useState(null);
 
-  if (!positions || positions.length === 0) return null;
+  const { points, linePath, areaPath, keyDots } = useMemo(() => {
+    if (!positions?.length) return { points: [], linePath: '', areaPath: '', keyDots: [] };
+    // Map each position to (x, y)
+    const points = positions.map((p, idx) => {
+      const x = paddingX + (idx / Math.max(1, positions.length - 1)) * graphWidth;
+      let evalPawns = 0.0;
+      const isWhite = p.color === 'white';
+      const whiteMate = p.eval?.white_mate !== undefined && p.eval?.white_mate !== null
+        ? p.eval.white_mate
+        : (p.eval?.mate !== null && p.eval?.mate !== undefined
+            ? (isWhite ? p.eval.mate : -p.eval.mate)
+            : null);
 
-  const width = 800;
-  const height = 110;
-  const paddingX = 10;
-  const paddingY = 10;
-  const graphWidth = width - paddingX * 2;
-  const graphHeight = height - paddingY * 2;
-  const zeroY = paddingY + graphHeight / 2;
-
-  // Max clamp evaluation in pawns (e.g. +8 to -8)
-  const maxEval = 8.0;
-
-  // Map each position to (x, y)
-  const points = positions.map((p, idx) => {
-    const x = paddingX + (idx / Math.max(1, positions.length - 1)) * graphWidth;
-    let evalPawns = 0.0;
-    const isWhite = p.color === 'white';
-    const whiteMate = p.eval?.white_mate !== undefined && p.eval?.white_mate !== null
-      ? p.eval.white_mate
-      : (p.eval?.mate !== null && p.eval?.mate !== undefined
-          ? (isWhite ? p.eval.mate : -p.eval.mate)
-          : null);
-
-    if (whiteMate !== null && whiteMate !== undefined) {
-      if (whiteMate > 0) {
-        evalPawns = maxEval;
-      } else if (whiteMate < 0) {
-        evalPawns = -maxEval;
-      } else {
-        // whiteMate === 0 (delivered checkmate)
-        const whiteCp = p.eval?.white_cp ?? (isWhite ? (p.eval?.cp ?? 0) : -(p.eval?.cp ?? 0));
-        evalPawns = whiteCp >= 0 ? maxEval : -maxEval;
+      if (whiteMate !== null && whiteMate !== undefined) {
+        if (whiteMate > 0) {
+          evalPawns = maxEval;
+        } else if (whiteMate < 0) {
+          evalPawns = -maxEval;
+        } else {
+          // whiteMate === 0 (delivered checkmate)
+          const whiteCp = p.eval?.white_cp ?? (isWhite ? (p.eval?.cp ?? 0) : -(p.eval?.cp ?? 0));
+          evalPawns = whiteCp >= 0 ? maxEval : -maxEval;
+        }
+      } else if (p.eval?.white_cp !== undefined && p.eval?.white_cp !== null) {
+        evalPawns = p.eval.white_cp / 100.0;
+      } else if (p.eval?.cp !== undefined && p.eval?.cp !== null) {
+        evalPawns = isWhite ? p.eval.cp / 100.0 : -(p.eval.cp / 100.0);
       }
-    } else if (p.eval?.white_cp !== undefined && p.eval?.white_cp !== null) {
-      evalPawns = p.eval.white_cp / 100.0;
-    } else if (p.eval?.cp !== undefined && p.eval?.cp !== null) {
-      evalPawns = isWhite ? p.eval.cp / 100.0 : -(p.eval.cp / 100.0);
-    }
-    const clampedEval = Math.max(-maxEval, Math.min(maxEval, evalPawns));
-    // +maxEval -> top (paddingY), -maxEval -> bottom (paddingY + graphHeight)
-    const y = zeroY - (clampedEval / maxEval) * (graphHeight / 2);
-    return { x, y, pos: p, index: idx, evalPawns };
-  });
+      const clampedEval = Math.max(-maxEval, Math.min(maxEval, evalPawns));
+      // +maxEval -> top (paddingY), -maxEval -> bottom (paddingY + graphHeight)
+      const y = zeroY - (clampedEval / maxEval) * (graphHeight / 2);
+      return { x, y, pos: p, index: idx, evalPawns };
+    });
 
-  // Construct SVG area paths for White (above zeroY) and Black (below zeroY)
-  const linePath = points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${zeroY} L ${points[0].x.toFixed(1)} ${zeroY} Z`;
+    // Construct SVG area paths for White (above zeroY) and Black (below zeroY)
+    const linePath = points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
+    const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${zeroY} L ${points[0].x.toFixed(1)} ${zeroY} Z`;
 
-  // Filter key moments to render pins/dots
-  const keyDots = points.filter(pt => {
-    const c = pt.pos.classification?.classification;
-    return ['brilliant', 'great', 'blunder', 'mistake', 'miss'].includes(c);
-  });
+    // Filter key moments to render pins/dots
+    const keyDots = points.filter(pt => {
+      const c = pt.pos.classification?.classification;
+      return ['brilliant', 'great', 'blunder', 'mistake', 'miss'].includes(c);
+    });
+    return { points, linePath, areaPath, keyDots };
+  }, [positions]);
+
+  if (!points.length) return null;
 
   const activePoint = points[currentIndex] || null;
 

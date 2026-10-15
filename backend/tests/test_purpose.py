@@ -37,9 +37,11 @@ class PurposeTests(unittest.TestCase):
         after.push(h3)
         self.assertNotIn(chess.Move.from_uci('c8g4'), after.legal_moves)
         plan = prevention_purpose(board, h3)
-        self.assertIn('future ...Bg4', plan['text'])
+        self.assertIn('Guards g4 against a future bishop attack', plan['text'])
         self.assertIn('knight on f3', plan['text'])
-        self.assertIn('hxg4', plan['text'])
+        self.assertNotIn('hxg4', plan['text'])
+        self.assertIn('Bg4', plan['line'])
+        self.assertEqual(plan['line'][-1], 'hxg4')
         self.assertIn(plan['line'][1], ['d6', 'd5'])
         self.verify_plan(board, plan)
 
@@ -53,7 +55,7 @@ class PurposeTests(unittest.TestCase):
     def test_same_purpose_works_for_black(self):
         board = self.board_at(22).mirror()
         plan = prevention_purpose(board, board.parse_san('h6'))
-        self.assertIn('future Bg5', plan['text'])
+        self.assertIn('Guards g5 against a future bishop attack', plan['text'])
         self.assertIn('knight on f6', plan['text'])
         self.verify_plan(board, plan)
 
@@ -70,11 +72,13 @@ class PurposeTests(unittest.TestCase):
         after.push(move)
         best = {'move_uci': board.parse_san('h3').uci(), 'move_san': 'h3', 'pv_san': ['h3', 'd6', 'O-O']}
         explanation = generate_heuristic_explanation(board, after, move, best, None, 'excellent')
-        self.assertEqual(explanation['why_best'], 'Controls g4.')
-        self.assertIn('Bg4', explanation['complete_why_best'])
+        self.assertIn('Guards g4 against a future bishop attack', explanation['why_best'])
+        self.assertIn('Guards g4 against a future bishop attack', explanation['complete_why_best'])
         self.assertIn('knight on f3', explanation['complete_why_best'])
-        self.assertIn('Bg4', explanation['best_steps'][0]['complete_text'])
-        self.assertEqual(explanation['complete_why_played'], 'Castles to shelter your king behind its pawns.')
+        self.assertIn('Guards g4', explanation['best_steps'][0]['complete_text'])
+        self.assertIn('Castles', explanation['complete_why_played'])
+        self.assertNotIn('h3 instead', explanation['complete_why_played'])
+        self.assertNotIn(explanation['complete_why_best'], explanation['complete_why_played'])
         for field in ['complete_why_played', 'complete_why_best']:
             self.assertLessEqual(len(explanation[field].split()), 40)
         for plan in explanation['complete_evidence']:
@@ -84,7 +88,11 @@ class PurposeTests(unittest.TestCase):
         board = chess.Board('4qk2/8/8/5N2/8/8/8/K3R3 w - - 0 1')
         text = complete_effect(board, board.parse_san('Nd6'))['text']
         self.assertIn('queen on e8', text)
-        self.assertIn('unprotected', text)
+        after = board.copy()
+        after.push_san('Nd6')
+        after.turn = chess.WHITE
+        after.push_san('Nxe8')
+        self.assertNotIn(chess.Move.from_uci('f8e8'), after.legal_moves)
         self.assertNotIn('defended by the king', text)
 
     def test_castling_explains_shelter_without_a_pawn_square_list(self):
@@ -141,10 +149,10 @@ class PurposeTests(unittest.TestCase):
         text = complete_effect(board, board.parse_san('Nd3'), reply_info={'move_uci': 'c5d3'})['text']
         self.assertEqual(text, 'Nxd3 can capture this knight on d3.')
 
-    def test_rook_file_purpose_keeps_sentence_punctuation(self):
+    def test_rook_support_names_the_rook_without_repeating_file_obstructions(self):
         board = self.board_at(53)
         text = complete_effect(board, board.parse_san('Raf8'))['text']
-        self.assertIn('f-file. The rook on f5', text)
+        self.assertEqual(text, 'Supports your rook on f5 along the f-file.')
 
     def test_blocking_check_takes_priority_over_incidental_piece_activity(self):
         board = self.board_at(58)

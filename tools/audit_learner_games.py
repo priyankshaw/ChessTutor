@@ -30,7 +30,8 @@ def refresh_explanations(game, data):
                         if fact.startswith('Stockfish already finds forced mate against you before this move')]
         reply = {'best_move': {'move_uci': steps[0]['uci'], 'pv_san': [step['san'] for step in steps]}} if steps else None
         position['explanation'] = generate_heuristic_explanation(
-            before, board, move, best_info, reply, position['classification']['classification'])
+            before, board, move, best_info, reply, position['classification']['classification'],
+            sacrifice_info=position['classification'].get('sacrifice'))
         position['explanation']['teaching']['evidence'].extend(mate_context)
 
 
@@ -57,7 +58,7 @@ def audit(game, data, report):
         if rating['classification'] == 'forced':
             assert before.legal_moves.count() == 1
         if rating['classification'] == 'blunder':
-            assert rating['cp_loss'] >= 250 or rating['win_loss'] >= 20 or (
+            assert position['eval'].get('mate') is not None and position['eval']['mate'] < 0 or rating['win_loss'] >= 20 or (
                 position['eval']['best_win_percent'] >= 68 and position['eval']['win_percent'] <= 42)
         for origin, steps in ((before, explanation['best_steps']), (board, explanation['refutation_steps'])):
             replay = origin.copy()
@@ -81,6 +82,20 @@ def audit(game, data, report):
             replay = board.copy()
             replay.push(reply)
             assert not any(candidate.to_square == reply.to_square and replay.is_capture(candidate) for candidate in replay.legal_moves)
+        if explanation['teaching']['theme'] == 'Resolve the attack' and 'under attack' in explanation['why_played']:
+            target = chess.parse_square(explanation['teaching']['squares'][0])
+            if board.piece_at(target) == chess.Piece(chess.PAWN, before.turn):
+                for capture in board.legal_moves:
+                    if (capture.to_square != target or not board.is_capture(capture)
+                            or board.piece_at(capture.from_square).piece_type != chess.PAWN):
+                        continue
+                    traded = board.copy()
+                    traded.push(capture)
+                    assert not any(reply.to_square == target and traded.is_capture(reply) for reply in traded.legal_moves), (
+                        position['ply'], 'Recapturable pawn presented as a safety problem', explanation['why_played'])
+        if explanation['teaching'].get('comparison_only'):
+            assert f": {explanation['why_best']}" not in explanation['why_played'], (
+                position['ply'], 'Best-card explanation repeated in played feedback')
         if before.is_castling(move):
             assert 'castling is still blocked' not in explanation['why_played']
         label = f"{position['move_number']}{'.' if position['color'] == 'white' else '...'}{position['san']}"

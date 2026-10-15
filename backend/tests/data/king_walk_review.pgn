@@ -1,0 +1,10 @@
+[Event "Live Analysis"]
+[Site "?"]
+[Date "2026-10-15"]
+[Round "?"]
+[White "Live White"]
+[Black "Live Black"]
+[Result "1-0"]
+
+1. d4 d5 2. c4 Nf6 3. Nc3 dxc4 4. e4 c5 5. d5 e6 6. Bxc4 exd5 7. exd5 Ke7
+8. Qe2+ Kd7 9. Bb5+ Kc7 10. Nf3 Kd6 11. Bf4# 1-0

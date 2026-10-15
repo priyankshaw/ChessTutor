@@ -1,7 +1,7 @@
-import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { 
-  RotateCcw, Sliders, FolderOpen, RefreshCw, Volume2, VolumeX, 
-  ChevronLeft, ChevronRight, Play, Palette, AlertCircle, Home,
+  RotateCcw, Sliders, FolderOpen, Volume2, VolumeX,
+  ChevronLeft, ChevronRight, Play, Palette, Home,
   Award, Eye, Sun, Moon, Globe, Sparkles,
   BookOpen, MoreHorizontal, X
 } from 'lucide-react';
@@ -19,11 +19,13 @@ import PlayerBar from './components/PlayerBar';
 import PgnActions from './components/PgnActions';
 import MobileCoach from './components/MobileCoach';
 import MobileReviewControls from './components/MobileReviewControls';
+import AnalysisLoading from './components/AnalysisLoading';
 import useMobileLayout from './hooks/useMobileLayout';
 import useResponsiveBoard from './hooks/useResponsiveBoard';
 import useWorkspaceNavigation, { useWorkspaceState } from './hooks/useWorkspaceNavigation';
 import { calculateMaterial } from './utils/material';
 import { soundFx } from './utils/sound';
+import { readAnalysisResponse } from './utils/analysisStream';
 import { API_BASE } from './config';
 
 const OpeningExplorer = lazy(() => import('./components/OpeningExplorer'));
@@ -61,19 +63,24 @@ export default function App() {
   const [currentIndex, setCurrentIndex, setIndexForScope] = useWorkspaceState(scope, -1);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
+  const [analysisInput, setAnalysisInput] = useState(null);
+  const [analysisProgress, setAnalysisProgress] = useState(null);
+  const pendingAnalysis = useRef(null);
+  useEffect(() => () => pendingAnalysis.current?.abort(), []);
+  const showAnalysisScreen = mode === 'review' && (isAnalyzing || !!analysisError);
   
   // Interactive Variation / Exploration State
   // { branchIndex: number, positions: Array<Pos>, index: number } | null
   const [activeVariation, setActiveVariation, setVariationForScope] = useWorkspaceState(scope, null);
-  const [isEvaluatingMove, setIsEvaluatingMove] = useState(false);
+  const interactiveWorkspaces = useRef({});
 
   // Right panel active tab: 'review' | 'analysis'
   const [activeTab, setActiveTab, setTabForScope] = useWorkspaceState(scope, 'review');
   const [mobileCoachPage, setMobileCoachPage] = useState(0);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
-  const isMobileCoach = isMobile && !!gameData && !isAiMode && !isExplorerMode && activeTab === 'analysis';
-  const isMobileSummary = isMobile && !!gameData && mode === 'review' && activeTab === 'review';
+  const isMobileCoach = isMobile && !!gameData && !showAnalysisScreen && !isAiMode && !isExplorerMode && activeTab === 'analysis';
+  const isMobileSummary = isMobile && !!gameData && !showAnalysisScreen && mode === 'review' && activeTab === 'review';
 
   const [isFlipped, setIsFlipped] = useState(false);
   const [showBestMoveArrow, setShowBestMoveArrow] = useState(true);
@@ -118,7 +125,10 @@ export default function App() {
     } catch {}
   };
 
-  const { containerRef: boardColumnRef, size: fittedBoardSize } = useResponsiveBoard(boardSize, isMobileCoach ? 12 : 44, isMobileCoach ? (activeVariation ? 480 : 430) : null);
+  // Fit both dimensions on phones, preserving the desktop's saved board size.
+  const { containerRef: boardColumnRef, size: fittedBoardSize } = useResponsiveBoard(
+    isMobileCoach ? 820 : boardSize, isMobileCoach ? 12 : 44,
+    isMobileCoach ? (activeVariation ? 46 : 0) : null, isMobileCoach);
 
   // Retry Practice Mode State
   const [isRetryMode, setIsRetryMode] = useState(false);
@@ -136,13 +146,14 @@ export default function App() {
     setMobileToolsOpen(false);
     setMobileDetailsOpen(false);
   }, [mode]);
-  const [analysisProgress, setAnalysisProgress] = useState(0);
-  const [analysisStageText, setAnalysisStageText] = useState('');
   
   const [settings, setSettings] = useState(() => {
     try {
       const saved = localStorage.getItem('chesstutor_settings');
-      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+      if (!saved) return DEFAULT_SETTINGS;
+      const stored = JSON.parse(saved);
+      const depth = Number(stored.depth);
+      return { ...DEFAULT_SETTINGS, ...stored, depth: Number.isInteger(depth) ? Math.max(10, Math.min(22, depth)) : DEFAULT_SETTINGS.depth };
     } catch {
       return DEFAULT_SETTINGS;
     }
@@ -155,133 +166,76 @@ export default function App() {
     } catch {}
   };
 
-  // Analyze PGN with Immediate Preview & Live Progress
+  // Keep incomplete scores out of the review until the full response arrives.
   const analyzePgn = async (pgn) => {
     if (!pgn || !pgn.trim()) return;
+    pendingAnalysis.current?.abort();
+    const controller = new AbortController();
+    pendingAnalysis.current = controller;
     navigate('review');
     setVariationForScope('review', null);
 
     setIsAnalyzing(true);
-    setAnalysisProgress(4);
-    setAnalysisStageText('Phase 1/4: Parsing moves, opening book & ECO theory...');
+    setAnalysisInput({ pgn, headers: {}, moveCount: 0 });
+    setAnalysisProgress(null);
     setAnalysisError('');
     setIsRetryMode(false);
     setPreviewArrows([]);
 
-    // 1. Immediately Parse PGN on Client for Instant Chessboard Preview
     try {
       const chess = new Chess();
       chess.loadPgn(pgn);
-      const headers = chess.header() || {};
-      const historyMoves = chess.history({ verbose: true });
-      const replay = new Chess(headers.FEN || START_FEN);
-      
-      const previewPositions = historyMoves.map((m, idx) => {
-        const fenBefore = replay.fen();
-        replay.move(m);
-        const fenAfter = replay.fen();
-        return {
-          ply: idx + 1,
-          move_number: Math.floor(idx / 2) + 1,
-          color: m.color === 'w' ? 'white' : 'black',
-          san: m.san,
-          uci: `${m.from}${m.to}`,
-          from_square: m.from,
-          to_square: m.to,
-          fen_before: fenBefore,
-          fen_after: fenAfter,
-          classification: { classification: 'book', name: 'Analyzing...', symbol: '⏳', color: '#81b64c' },
-          explanation: {
-            headline: 'Stockfish 19 NNUE is analyzing this position...',
-            why_played: 'Calculating tactical refutations and accuracy score...',
-            why_best: 'Deep Multi-PV evaluation in progress...',
-            proverb: 'Grandmaster Rule: Develop with tempo and secure king safety.'
-          },
-          eval: { cp: 0, win_percent: 50.0 }
-        };
-      });
-
-      if (previewPositions.length > 0) {
-        setGameForScope('review', {
-          headers,
-          positions: previewPositions,
-          counts: { white: {}, black: {} },
-          accuracy: { white: 0, black: 0, white_performance: 0, black_performance: 0 },
-          opening: { name: headers.Opening || headers.ECO || 'Opening in progress', eco: headers.ECO || '' }
-        });
-        setIndexForScope('review', 0);
-      }
-    } catch (parseErr) {
-      console.warn('Instant PGN preview parse error:', parseErr);
-    }
-
-    // 2. Realistic smooth progressive tracker while Stockfish evaluates
-    const progressInterval = setInterval(() => {
-      setAnalysisProgress(prev => {
-        if (prev >= 96) return prev;
-        let increment = 1;
-        if (prev < 20) {
-          increment = Math.random() * 2.5 + 2.0;
-          setAnalysisStageText('Phase 1/4: Parsing moves, opening book & ECO theory...');
-        } else if (prev < 50) {
-          increment = Math.random() * 2.0 + 1.2;
-          setAnalysisStageText('Phase 2/4: Stockfish 19 NNUE deep tactical search (multi-PV)...');
-        } else if (prev < 75) {
-          increment = Math.random() * 1.5 + 0.8;
-          setAnalysisStageText('Phase 3/4: Assessing positional imbalances & tactical refutations...');
-        } else if (prev < 90) {
-          increment = Math.random() * 0.8 + 0.4;
-          setAnalysisStageText('Phase 4/4: Mapping Grandmaster principles & CAPS2 accuracy...');
-        } else {
-          increment = Math.random() * 0.3 + 0.1;
-          setAnalysisStageText('Phase 4/4: Finalizing move classifications & score curves...');
-        }
-        return Math.min(96, prev + increment);
-      });
-    }, 300);
-
-    // 3. Deep Stockfish Evaluation on Backend
-    try {
+      const moves = chess.history({ verbose: true });
+      const moveCount = moves.length;
+      if (!moveCount) throw new Error('This PGN has no moves to review.');
+      const totalMoves = Math.floor((moveCount + Number(moves[0].color === 'b') + 1) / 2);
+      setAnalysisInput({ pgn, headers: chess.header(), moveCount, totalMoves });
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify({
           pgn,
           depth: settings.depth,
           use_ai: settings.useAi,
-          ollama_url: settings.ollamaUrl,
-          ollama_model: settings.ollamaModel,
-          gemini_api_key: settings.geminiApiKey
+          ollama_url: settings.aiProvider === 'ollama' ? settings.ollamaUrl : null,
+          ollama_model: settings.aiProvider === 'ollama' ? settings.ollamaModel : null,
+          gemini_api_key: settings.aiProvider === 'gemini' ? settings.geminiApiKey : null
         })
       });
 
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || 'Analysis failed');
-      }
-
-      const data = await res.json();
-      clearInterval(progressInterval);
-      setAnalysisProgress(100);
-      setAnalysisStageText('Complete! Finalizing interactive review...');
+      const data = await readAnalysisResponse(res, progress => {
+        if (pendingAnalysis.current === controller && !controller.signal.aborted) setAnalysisProgress(progress);
+      });
+      if (pendingAnalysis.current !== controller) return;
+      if (data.positions?.length !== moveCount || !data.accuracy || !data.counts) throw new Error('The review was incomplete. Please try again.');
       setGameForScope('review', data);
       setIndexForScope('review', 0);
       setTabForScope('review', 'review');
     } catch (e) {
-      setAnalysisError(e.message || 'Error communicating with analysis engine.');
+      if (pendingAnalysis.current === controller && e.name !== 'AbortError') {
+        setAnalysisError(e.message || 'Error communicating with analysis engine.');
+      }
     } finally {
-      clearInterval(progressInterval);
-      setIsAnalyzing(false);
-      setTimeout(() => {
-        setAnalysisProgress(0);
-        setAnalysisStageText('');
-      }, 500);
+      if (pendingAnalysis.current === controller) {
+        pendingAnalysis.current = null;
+        setIsAnalyzing(false);
+      }
     }
   };
 
+  const cancelAnalysis = () => {
+    pendingAnalysis.current?.abort();
+    pendingAnalysis.current = null;
+    setIsAnalyzing(false);
+    setAnalysisError('');
+    setAnalysisProgress(null);
+    navigate('home');
+  };
+
   // Navigate to move index (supports main game and variation clicks)
-  const handleSelectIndex = useCallback((idx) => {
-    if (activeVariation) {
+  const handleSelectIndex = useCallback((idx, mainline = false) => {
+    if (activeVariation && !mainline) {
       const branchIdx = activeVariation.branchIndex;
       // If user clicks a move in the variation:
       if (idx > branchIdx) {
@@ -358,7 +312,7 @@ export default function App() {
   const handleNavLast = useCallback(() => {
     setActiveVariation(null);
     if (gameData?.positions?.length) {
-      handleSelectIndex(gameData.positions.length - 1);
+      handleSelectIndex(gameData.positions.length - 1, true);
     }
   }, [gameData, handleSelectIndex, setActiveVariation]);
 
@@ -399,8 +353,11 @@ export default function App() {
 
   const handleMakeMoveInPractice = async (fromSq, toSq) => {
     if (!currentPos) return;
-    const moveUci = `${fromSq}${toSq}`;
     const bestUci = currentPos.best_move?.uci;
+    const board = new Chess(currentPos.fen_before);
+    const promotion = board.get(fromSq)?.type === 'p' && ['1', '8'].includes(toSq[1])
+      ? (bestUci?.startsWith(`${fromSq}${toSq}`) ? bestUci[4] || 'q' : 'q') : '';
+    const moveUci = `${fromSq}${toSq}${promotion}`;
 
     try {
       const res = await fetch(`${API_BASE}/api/check-solution`, {
@@ -584,17 +541,18 @@ export default function App() {
 
   // Compute current FEN (Variation-aware)
   const currentFen = useMemo(() => {
+    const startFen = gameData?.headers?.FEN || gameData?.positions?.[0]?.fen_before || START_FEN;
     if (activeVariation) {
-      return currentPos ? currentPos.fen_after : START_FEN;
+      return currentPos ? currentPos.fen_after : startFen;
     }
     if (isRetryMode) {
-      return currentPos ? currentPos.fen_before : START_FEN;
+      return currentPos ? currentPos.fen_before : startFen;
     }
     if (currentIndex === -1) {
-      return START_FEN;
+      return startFen;
     }
-    return currentPos ? currentPos.fen_after : START_FEN;
-  }, [activeVariation, isRetryMode, currentIndex, currentPos]);
+    return currentPos ? currentPos.fen_after : startFen;
+  }, [activeVariation, isRetryMode, currentIndex, currentPos, gameData]);
 
   // Combined positions for display in MoveList and EvaluationGraph (includes active variation moves)
   const displayPositions = useMemo(() => {
@@ -613,8 +571,65 @@ export default function App() {
     return branchIdx + 1 + activeVariation.index;
   }, [activeVariation, currentIndex]);
 
+  useLayoutEffect(() => {
+    interactiveWorkspaces.current[scope] = { game: savedGameData, variation: activeVariation };
+    interactiveWorkspaces.current.soundEnabled = settings.soundEnabled;
+    soundFx.enabled = settings.soundEnabled;
+  }, [scope, savedGameData, activeVariation, settings.soundEnabled]);
+
+  const evaluateInteractiveMove = useCallback(async (position, index, setWorkspace, isLive = false) => {
+    const request = position.analysisRequest;
+    const update = result => setWorkspace(previous => {
+      const target = previous?.positions?.[index];
+      if (target?.analysisRequest?.id !== request.id || target.fen_before !== position.fen_before || target.uci !== position.uci) return previous;
+      const positions = [...previous.positions];
+      positions[index] = { ...target, ...result };
+      const opening = isLive && result.analysisStatus === 'complete' && result.opening?.name !== 'Custom / Unnamed Opening'
+        ? result.opening || previous.opening : previous.opening;
+      return { ...previous, positions, ...(isLive ? { opening } : {}) };
+    });
+    try {
+      const response = await fetch(`${API_BASE}/api/evaluate-move`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request.payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'The engine could not analyse this move.');
+      if (!data.is_legal || data.fen_before !== position.fen_before || data.fen_after !== position.fen_after || data.uci !== position.uci) {
+        throw new Error('The engine returned a different position. Please retry.');
+      }
+      update({ ...data, analysisStatus: 'complete', analysisError: null });
+      const target = interactiveWorkspaces.current[scope]?.[isLive ? 'game' : 'variation']?.positions?.[index];
+      if (target?.analysisRequest?.id === request.id && target.fen_before === position.fen_before && target.uci === position.uci && interactiveWorkspaces.current.soundEnabled) {
+        if (data.classification?.classification === 'brilliant') soundFx.playBrilliant();
+        else if (data.classification?.classification === 'blunder') soundFx.playBlunder();
+      }
+    } catch (error) {
+      update({ analysisStatus: 'failed', analysisError: error.message || 'Could not reach the analysis engine.',
+        classification: { classification: 'unavailable', name: 'Analysis unavailable', symbol: '!', color: '#9ca3af' },
+        eval: null, best_move: null, explanation: { why_played: 'This move has not been analysed. Retry analysis to get coaching.' } });
+    }
+  }, [scope]);
+
+  const retryInteractiveMove = () => {
+    if (!currentPos?.analysisRequest) return;
+    const position = { ...currentPos, analysisStatus: 'pending', analysisError: null,
+      analysisRequest: { ...currentPos.analysisRequest, id: crypto.randomUUID() },
+      classification: { classification: 'pending', name: 'Evaluating...', symbol: '⏳', color: '#9ca3af' },
+      explanation: { why_played: 'Analysing this move…' } };
+    const index = activeVariation ? activeVariation.index : currentIndex;
+    const setWorkspace = activeVariation ? setActiveVariation : setGameData;
+    setWorkspace(previous => {
+      if (previous?.positions?.[index]?.analysisRequest?.id !== currentPos.analysisRequest.id) return previous;
+      const positions = [...previous.positions];
+      positions[index] = position;
+      return { ...previous, positions };
+    });
+    evaluateInteractiveMove(position, index, setWorkspace, scope === 'live' && !activeVariation);
+  };
+
   // User interactive move on board (Branch variation or play live)
   const handleUserMakeMove = useCallback(async (fromSq, toSq) => {
+    if (!gameData && scope !== 'live') return;
     if (isRetryMode) {
       handleMakeMoveInPractice(fromSq, toSq);
       return;
@@ -650,7 +665,7 @@ export default function App() {
     }
 
     // CASE 1: Main Game Advance (if move matches next original game move)
-    if (gameData && !activeVariation && gameData.headers?.Event !== 'Live Analysis') {
+    if (gameData && !activeVariation && scope !== 'live') {
       const nextPos = gameData.positions[currentIndex + 1];
       if (nextPos && (nextPos.uci === moveUci || nextPos.san === moveObj.san)) {
         handleSelectIndex(currentIndex + 1);
@@ -660,14 +675,21 @@ export default function App() {
 
     const nextFen = chessInstance.fen();
     const moveColor = moveObj.color === 'w' ? 'white' : 'black';
+    const playerElo = Number(gameData?.headers?.[moveColor === 'white' ? 'WhiteElo' : 'BlackElo']);
     const nextMoveNum = parseInt(currentFen.split(' ')[5] || '1', 10);
+    const requestId = crypto.randomUUID();
+    const requestFor = (historySan, previousPosition) => ({ id: requestId, payload: {
+      fen_before: currentFen, move_uci: moveUci, history_san: historySan, depth: settings.depth,
+      start_fen: gameData?.headers?.FEN || gameData?.positions?.[0]?.fen_before || START_FEN,
+      player_elo: playerElo > 0 && playerElo <= 4000 ? playerElo : null,
+      prev_was_opponent_error: ['mistake', 'miss', 'blunder'].includes(previousPosition?.classification?.classification),
+    } });
 
     // CASE 2: Live Play / Free Board Mode (Instant 0ms UI update)
-    if (!gameData || gameData.headers?.Event === 'Live Analysis') {
+    if (scope === 'live') {
       const basePositions = currentIndex >= 0 ? (gameData?.positions || []).slice(0, currentIndex + 1) : [];
       const nextPly = basePositions.length + 1;
       const newIndex = basePositions.length;
-      const prevEval = currentPos?.eval || { cp: 0, mate: null, win_percent: 50.0, best_win_percent: 50.0, white_cp: 0, white_win_percent: 50.0 };
 
       const optimisticPos = {
         ply: nextPly,
@@ -679,10 +701,11 @@ export default function App() {
         to_square: toSq,
         fen_before: currentFen,
         fen_after: nextFen,
-        classification: { classification: 'best', name: 'Evaluating...', symbol: '⏳', color: '#81b64c' },
-        eval: { ...prevEval },
-        best_move: { uci: moveUci, san: moveObj.san },
-        explanation: { headline: 'Stockfish 19 NNUE is analyzing this position...' }
+        classification: { classification: 'pending', name: 'Evaluating...', symbol: '⏳', color: '#9ca3af' },
+        eval: null,
+        best_move: null,
+        explanation: { why_played: 'Analysing this move…' },
+        analysisStatus: 'pending', analysisRequest: requestFor(basePositions.map(p => p.san), basePositions.at(-1))
       };
 
       setGameData(prev => ({
@@ -700,48 +723,7 @@ export default function App() {
       setCurrentIndex(newIndex);
       setActiveTab(prev => prev === 'openings' ? 'openings' : 'analysis');
 
-      // Asynchronous background evaluation with opening book history
-      const historySan = basePositions.map(p => p.san);
-      setIsEvaluatingMove(true);
-      fetch(`${API_BASE}/api/evaluate-move`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fen_before: currentFen,
-          move_uci: moveUci,
-          history_san: historySan
-        })
-      })
-      .then(res => res.ok ? res.json() : null)
-      .then(evalData => {
-        if (!evalData) return;
-        setGameData(prev => {
-          if (!prev || !prev.positions) return prev;
-          const copy = [...prev.positions];
-          if (copy[newIndex] && copy[newIndex].uci === moveUci) {
-            copy[newIndex] = {
-              ...copy[newIndex],
-              ...evalData,
-              ply: nextPly,
-              move_number: nextMoveNum,
-              color: moveColor
-            };
-            const updatedOpening = (evalData.opening && evalData.opening.name && evalData.opening.name !== 'Custom / Unnamed Opening')
-              ? evalData.opening
-              : prev.opening;
-            return { ...prev, positions: copy, opening: updatedOpening };
-          }
-          return prev;
-        });
-
-        if (settings.soundEnabled) {
-          const c = evalData.classification?.classification;
-          if (c === 'brilliant') soundFx.playBrilliant();
-          else if (c === 'blunder') soundFx.playBlunder();
-        }
-      })
-      .catch(err => console.error('Live move eval error:', err))
-      .finally(() => setIsEvaluatingMove(false));
+      evaluateInteractiveMove(optimisticPos, newIndex, setGameData, true);
 
       return;
     }
@@ -752,8 +734,9 @@ export default function App() {
       const curVarPos = baseVar[baseVar.length - 1];
       const nextPly = curVarPos ? curVarPos.ply + 1 : ((nextMoveNum - 1) * 2 + (moveColor === 'white' ? 1 : 2));
       const varIndex = baseVar.length;
+      const branchMoves = activeVariation.branchIndex >= 0 ? gameData.positions.slice(0, activeVariation.branchIndex + 1) : [];
+      const preceding = [...branchMoves, ...baseVar];
 
-      const prevEval = currentPos?.eval || { cp: 0, mate: null, win_percent: 50.0, best_win_percent: 50.0, white_cp: 0, white_win_percent: 50.0 };
 
       const optimisticPos = {
         ply: nextPly,
@@ -765,10 +748,11 @@ export default function App() {
         to_square: toSq,
         fen_before: currentFen,
         fen_after: nextFen,
-        classification: { classification: 'best', name: 'Evaluating...', symbol: '⏳', color: '#81b64c' },
-        eval: { ...prevEval },
-        best_move: { uci: moveUci, san: moveObj.san },
-        explanation: { headline: 'Stockfish 19 NNUE is analyzing variation...' },
+        classification: { classification: 'pending', name: 'Evaluating...', symbol: '⏳', color: '#9ca3af' },
+        eval: null,
+        best_move: null,
+        explanation: { why_played: 'Analysing this move…' },
+        analysisStatus: 'pending', analysisRequest: requestFor(preceding.map(p => p.san), preceding.at(-1)),
         isVariation: true
       };
 
@@ -779,57 +763,12 @@ export default function App() {
       }));
       setActiveTab(prev => prev === 'openings' ? 'openings' : 'analysis');
 
-      const branchMoves = gameData?.positions && activeVariation?.branchIndex >= 0
-        ? gameData.positions.slice(0, activeVariation.branchIndex + 1).map(p => p.san)
-        : [];
-      const varMoves = baseVar.map(p => p.san);
-      const historySan = [...branchMoves, ...varMoves];
-
-      setIsEvaluatingMove(true);
-      fetch(`${API_BASE}/api/evaluate-move`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fen_before: currentFen,
-          move_uci: moveUci,
-          history_san: historySan
-        })
-      })
-      .then(res => res.ok ? res.json() : null)
-      .then(evalData => {
-        if (!evalData) return;
-        setActiveVariation(prev => {
-          if (!prev || !prev.positions) return prev;
-          const copy = [...prev.positions];
-          if (copy[varIndex] && copy[varIndex].uci === moveUci) {
-            copy[varIndex] = {
-              ...copy[varIndex],
-              ...evalData,
-              ply: nextPly,
-              move_number: nextMoveNum,
-              color: moveColor,
-              isVariation: true
-            };
-            return { ...prev, positions: copy };
-          }
-          return prev;
-        });
-        if (evalData.opening && evalData.opening.name && evalData.opening.name !== 'Custom / Unnamed Opening') {
-          setGameData(prev => prev ? { ...prev, opening: evalData.opening } : prev);
-        }
-        if (settings.soundEnabled) {
-          const c = evalData.classification?.classification;
-          if (c === 'brilliant') soundFx.playBrilliant();
-          else if (c === 'blunder') soundFx.playBlunder();
-        }
-      })
-      .catch(err => console.error('Variation eval error:', err))
-      .finally(() => setIsEvaluatingMove(false));
+      evaluateInteractiveMove(optimisticPos, varIndex, setActiveVariation);
     } else {
       const basePly = currentIndex >= 0 ? gameData.positions[currentIndex].ply : 0;
       const nextPly = basePly + 1;
+      const preceding = currentIndex >= 0 ? gameData.positions.slice(0, currentIndex + 1) : [];
 
-      const prevEval = currentPos?.eval || { cp: 0, mate: null, win_percent: 50.0, best_win_percent: 50.0, white_cp: 0, white_win_percent: 50.0 };
 
       const optimisticPos = {
         ply: nextPly,
@@ -841,10 +780,11 @@ export default function App() {
         to_square: toSq,
         fen_before: currentFen,
         fen_after: nextFen,
-        classification: { classification: 'best', name: 'Evaluating...', symbol: '⏳', color: '#81b64c' },
-        eval: { ...prevEval },
-        best_move: { uci: moveUci, san: moveObj.san },
-        explanation: { headline: 'Stockfish 19 NNUE is analyzing variation...' },
+        classification: { classification: 'pending', name: 'Evaluating...', symbol: '⏳', color: '#9ca3af' },
+        eval: null,
+        best_move: null,
+        explanation: { why_played: 'Analysing this move…' },
+        analysisStatus: 'pending', analysisRequest: requestFor(preceding.map(p => p.san), preceding.at(-1)),
         isVariation: true
       };
 
@@ -855,58 +795,15 @@ export default function App() {
       });
       setActiveTab(prev => prev === 'openings' ? 'openings' : 'analysis');
 
-      const branchMoves = currentIndex >= 0 && gameData?.positions
-        ? gameData.positions.slice(0, currentIndex + 1).map(p => p.san)
-        : [];
-      const historySan = branchMoves;
-
-      setIsEvaluatingMove(true);
-      fetch(`${API_BASE}/api/evaluate-move`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fen_before: currentFen,
-          move_uci: moveUci,
-          history_san: historySan
-        })
-      })
-      .then(res => res.ok ? res.json() : null)
-      .then(evalData => {
-        if (!evalData) return;
-        setActiveVariation(prev => {
-          if (!prev || !prev.positions) return prev;
-          const copy = [...prev.positions];
-          if (copy[0] && copy[0].uci === moveUci) {
-            copy[0] = {
-              ...copy[0],
-              ...evalData,
-              ply: nextPly,
-              move_number: nextMoveNum,
-              color: moveColor,
-              isVariation: true
-            };
-            return { ...prev, positions: copy };
-          }
-          return prev;
-        });
-        if (evalData.opening && evalData.opening.name && evalData.opening.name !== 'Custom / Unnamed Opening') {
-          setGameData(prev => prev ? { ...prev, opening: evalData.opening } : prev);
-        }
-        if (settings.soundEnabled) {
-          const c = evalData.classification?.classification;
-          if (c === 'brilliant') soundFx.playBrilliant();
-          else if (c === 'blunder') soundFx.playBlunder();
-        }
-      })
-      .catch(err => console.error('Variation eval error:', err))
-      .finally(() => setIsEvaluatingMove(false));
+      evaluateInteractiveMove(optimisticPos, 0, setActiveVariation);
     }
-  }, [currentFen, isRetryMode, gameData, activeVariation, currentIndex, settings.soundEnabled, handleSelectIndex,
-    setActiveTab, setCurrentIndex, setActiveVariation, setGameData, currentPos, handleMakeMoveInPractice]);
+  }, [currentFen, isRetryMode, gameData, activeVariation, currentIndex, scope, settings.soundEnabled, settings.depth, handleSelectIndex,
+    setActiveTab, setCurrentIndex, setActiveVariation, setGameData, handleMakeMoveInPractice, evaluateInteractiveMove]);
 
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (showAnalysisScreen) return;
       if (mobileToolsOpen) {
         if (e.key === 'Escape') setMobileToolsOpen(false);
         return;
@@ -955,7 +852,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNavNext, handleNavPrev, handleNavFirst, handleNavLast, activeVariation, isExplorerMode, explorerGoTo, explorerIndex, explorerMoves.length, isAiMode, isImportOpen, isSettingsOpen, mobileToolsOpen, mode, setActiveVariation]);
+  }, [handleNavNext, handleNavPrev, handleNavFirst, handleNavLast, activeVariation, isExplorerMode, explorerGoTo, explorerIndex, explorerMoves.length, isAiMode, isImportOpen, isSettingsOpen, mobileToolsOpen, mode, setActiveVariation, showAnalysisScreen]);
 
   // Board source: explorer line or game/analysis
   const boardFen = mode === 'home' ? START_FEN : isExplorerMode ? explorerBoard.fen : currentFen;
@@ -987,7 +884,7 @@ export default function App() {
   }, [currentPos, isExplorerMode, isRetryMode]);
 
   return (
-    <div className="app-shell min-h-screen text-gray-100 flex flex-col font-sans" data-mobile-review={isMobileCoach ? 'coach' : isMobileSummary ? 'summary' : undefined}>
+    <div className="app-shell min-h-screen text-gray-100 flex flex-col font-sans" data-mobile-page={mode} data-mobile-review={isMobile && showAnalysisScreen ? 'loading' : isMobileCoach ? 'coach' : isMobileSummary ? 'summary' : undefined}>
       {/* Top Header Bar (Glassmorphic) */}
       {isMobile ? <header className="mobile-app-header">
         <button aria-label="Go back" onClick={() => {
@@ -1156,53 +1053,17 @@ export default function App() {
         </div>
       </nav>
       )}
-      {!isAiMode && (
+      {showAnalysisScreen ? <AnalysisLoading game={analysisInput} progress={analysisProgress} error={analysisError}
+        onRetry={() => analyzePgn(analysisInput.pgn)} onCancel={cancelAnalysis} /> : !isAiMode && (
       <main className="workspace-layout flex-1 w-full mx-auto">
         {/* Left Column: Board + Advantage Chart */}
         <div ref={boardColumnRef} className="board-column min-w-0 flex flex-col items-center justify-start space-y-4">
+          {currentPos?.analysisStatus === 'failed' && <div role="alert" data-testid="interactive-analysis-error" className="interactive-analysis-error w-full rounded-xl border border-red-800 bg-red-950/30 p-3 text-sm text-red-200">
+            <p>{currentPos.analysisError}</p><button className="mt-2 font-bold underline" onClick={retryInteractiveMove}>Retry analysis</button>
+          </div>}
           {isMobileCoach && <MobileCoach currentPosition={currentPos} completeExplanation={settings.completeExplanation} usePieceNames={settings.usePieceNames}
             page={hasBestAlternative ? mobileCoachPage : 0} onPageChange={setMobileCoachPage} hasBestAlternative={hasBestAlternative} isRetryMode={isRetryMode} retryFeedback={retryFeedback}
             onStartRetry={handleStartRetry} onCancelRetry={() => { setIsRetryMode(false); setRetryFeedback(null); }} onShowSolution={handleShowSolution} />}
-          {/* Analysis Loading & Progress Bar */}
-          {isAnalyzing && mode === 'review' && (
-            <div 
-              style={{ width: `${fittedBoardSize + 44}px`, maxWidth: '100%' }}
-              className="p-4 bg-gradient-to-r from-[#1e1d1a] to-[#262421] border-2 border-[#81b64c]/40 rounded-2xl shadow-2xl backdrop-blur-md space-y-2.5 animate-in fade-in duration-300"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5 text-xs font-black text-white">
-                  <div className="flex items-center justify-center w-6 h-6 rounded-lg bg-[#81b64c]/20 text-[#81b64c]">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  </div>
-                  <span>Stockfish 19 NNUE Deep Review</span>
-                </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/50 border border-[#3d3a34] text-xs font-black text-[#81b64c] font-mono">
-                  {Math.round(analysisProgress)}%
-                </div>
-              </div>
-
-              {/* Animated Progress Bar */}
-              <div className="w-full bg-[#12110e] h-2.5 rounded-full overflow-hidden p-0.5 border border-[#302e29] shadow-inner">
-                <div
-                  className="h-full bg-gradient-to-r from-[#81b64c] via-[#5c8bb0] to-[#1baca6] rounded-full transition-all duration-300 shadow-[0_0_12px_rgba(129,182,76,0.6)]"
-                  style={{ width: `${analysisProgress}%` }}
-                />
-              </div>
-
-              <div className="flex justify-between items-center text-[10px] text-gray-400 font-semibold px-1">
-                <span>{analysisStageText || 'Evaluating CAPS2 accuracy & engine recommendations'}</span>
-                <span className="font-mono text-gray-500">Depth {settings.depth} • Multi-PV • 4 Threads</span>
-              </div>
-            </div>
-          )}
-
-          {analysisError && (
-            <div className="w-full max-w-[660px] flex items-center gap-2 p-3 bg-red-900/30 border border-red-700/50 rounded-2xl text-xs text-red-200">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              {analysisError}
-            </div>
-          )}
-
           {/* Board Area with flanking Player Cards and Eval Bar */}
           <div className="board-workspace flex flex-col items-center space-y-2.5" style={{ width: `${fittedBoardSize + (isMobileCoach ? 12 : 44)}px`, maxWidth: '100%' }}>
             {/* Variation Alert Banner */}
@@ -1224,7 +1085,7 @@ export default function App() {
                       </div>
                       <p className="text-[11px] text-gray-300">
                         {currentPos?.san ? `${currentPos.move_number}. ${currentPos.san}` : 'Alternative continuation'}
-                        {isEvaluatingMove && <span className="ml-2 text-amber-400 animate-pulse font-mono text-[10px]">Analyzing with Stockfish 19...</span>}
+                        {currentPos?.analysisStatus === 'pending' && <span className="ml-2 text-amber-400 animate-pulse font-mono text-[10px]">Analyzing with Stockfish 19...</span>}
                       </p>
                     </div>
                   </div>
@@ -1275,7 +1136,7 @@ export default function App() {
                 previewArrows={previewArrows}
                 flipped={isFlipped}
                 theme={settings.theme}
-                isInteractive={mode !== 'home'}
+                isInteractive={mode === 'openings' || scope === 'live' || (mode === 'review' && !!gameData)}
                 onMakeMove={isExplorerMode ? explorerBoardMove : handleUserMakeMove}
                 size={fittedBoardSize}
                 onResize={handleResizeBoard}

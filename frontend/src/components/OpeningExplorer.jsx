@@ -10,6 +10,14 @@ const SIDES = [
 
 const OPPONENT_DELAY_MS = 500;
 
+async function readOpeningResponse(response) {
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    throw new Error(failure.detail || 'Opening data could not be loaded.');
+  }
+  return response.json();
+}
+
 /**
  * Opening Explorer.
  *  1. Directory: all main lines, filtered by the side you want to learn.
@@ -34,6 +42,8 @@ export default function OpeningExplorer({
   const [view, setView] = useState(moves.length > 0 ? 'line' : 'directory');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
   const [mainLines, setMainLines] = useState([]);
   const [searchResults, setSearchResults] = useState([]);
@@ -44,60 +54,65 @@ export default function OpeningExplorer({
   const isUserTurn = perspective === 'both' || perspective === turn;
   const atEnd = index === moves.length;
 
-  // ---- Directory: main lines for the chosen side ----
+  // Each view owns only its active request; retries cannot restart hidden work.
   useEffect(() => {
+    if (view !== 'directory' || query.trim()) return;
     const ctrl = new AbortController();
+    let active = true;
+    setLoading(true); setError('');
     fetch(`${API_BASE}/api/openings/popular?side=${perspective}&limit=60`, { signal: ctrl.signal })
-      .then(r => (r.ok ? r.json() : []))
-      .then(setMainLines)
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [perspective]);
+      .then(readOpeningResponse)
+      .then(value => { if (active) setMainLines(value); })
+      .catch(failure => { if (active && failure.name !== 'AbortError') setError(failure.message || 'Opening data could not be loaded.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; ctrl.abort(); };
+  }, [perspective, view, query, retry]);
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) { setSearchResults([]); return; }
+    if (view !== 'directory' || !q) return;
     const ctrl = new AbortController();
-    const t = setTimeout(() => {
+    let active = true;
+    setLoading(true); setError(''); setSearchResults([]);
+    const timer = setTimeout(() => {
       fetch(`${API_BASE}/api/openings/search?q=${encodeURIComponent(q)}&side=${perspective}&limit=30`, { signal: ctrl.signal })
-        .then(r => (r.ok ? r.json() : []))
-        .then(setSearchResults)
-        .catch(() => {});
+        .then(readOpeningResponse)
+        .then(value => { if (active) setSearchResults(value); })
+        .catch(failure => { if (active && failure.name !== 'AbortError') setError(failure.message || 'Opening search could not be loaded.'); })
+        .finally(() => { if (active) setLoading(false); });
     }, 200);
-    return () => { clearTimeout(t); ctrl.abort(); };
-  }, [query, perspective]);
+    return () => { active = false; clearTimeout(timer); ctrl.abort(); };
+  }, [query, perspective, view, retry]);
 
-  // ---- Line view: book moves for the current position ----
   useEffect(() => {
     if (view !== 'line') return;
     const ctrl = new AbortController();
-    setLoading(true);
+    let active = true;
+    setLoading(true); setError('');
     fetch(`${API_BASE}/api/openings/explore`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ history_san: shown }),
-      signal: ctrl.signal
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history_san: key ? key.split(' ') : [] }), signal: ctrl.signal,
     })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d) { setData(d); setLoading(false); } })
-      .catch(() => {});
-    return () => ctrl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, view]);
+      .then(readOpeningResponse)
+      .then(value => { if (active) setData(value); })
+      .catch(failure => { if (active && failure.name !== 'AbortError') setError(failure.message || 'Opening moves could not be loaded.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; ctrl.abort(); };
+  }, [key, view, retry]);
 
   const dataIsCurrent = !!data && data.history_san.join(' ') === key;
   const candidates = dataIsCurrent ? data.candidate_moves : [];
 
   // ---- Opponent replies with the most popular book move ----
   useEffect(() => {
-    if (view !== 'line' || perspective === 'both') return;
+    if (view !== 'line' || perspective === 'both' || loading || error) return;
     if (!atEnd || isUserTurn || !dataIsCurrent) return;
     const top = candidates[0];
     if (!top) return;
     const t = setTimeout(() => onPlaySan(top.san), OPPONENT_DELAY_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, perspective, atEnd, isUserTurn, dataIsCurrent, key]);
+  }, [view, perspective, atEnd, isUserTurn, dataIsCurrent, key, loading, error]);
 
   const openLine = (sanList) => {
     onLoadLine(sanList);
@@ -115,8 +130,8 @@ export default function OpeningExplorer({
     setView('directory');
   };
 
-  const opponentThinking = view === 'line' && perspective !== 'both' && atEnd && !isUserTurn && candidates.length > 0;
-  const outOfBook = view === 'line' && dataIsCurrent && candidates.length === 0;
+  const opponentThinking = !loading && !error && view === 'line' && perspective !== 'both' && atEnd && !isUserTurn && candidates.length > 0;
+  const outOfBook = !loading && !error && view === 'line' && dataIsCurrent && candidates.length === 0;
   const moveNo = Math.floor(index / 2) + 1;
   const list = query.trim() ? searchResults : mainLines;
 
@@ -162,6 +177,10 @@ export default function OpeningExplorer({
         </button>
       </div>
 
+      {error ? <div role="alert" className="mx-4 my-3 rounded-lg border border-red-800 bg-red-950/30 p-3 text-xs text-red-200">
+        <p>{error}</p><button className="mt-2 font-bold underline" onClick={() => setRetry(value => value + 1)}>Retry openings</button>
+      </div> : loading && <p role="status" className="px-4 py-2 text-xs text-gray-400">Loading openings…</p>}
+
       {view === 'directory' ? (
         <>
           {/* Search */}
@@ -186,7 +205,7 @@ export default function OpeningExplorer({
           </div>
 
           <div className="max-h-[460px] overflow-y-auto">
-            {list.length === 0 && (
+            {list.length === 0 && !loading && !error && (
               <div className="px-4 py-8 text-center text-xs text-gray-500">No openings found.</div>
             )}
             {list.map(o => (

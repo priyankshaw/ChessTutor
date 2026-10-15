@@ -1,7 +1,7 @@
 import math
 from typing import Dict, Any, Optional, List
 import chess
-from .tactics import detect_sacrifice, verify_tactical_followup
+from .tactics import detect_sacrifice, verify_tactical_followup, PIECE_VALUES
 
 class MoveClassification:
     BRILLIANT = "brilliant"    # !!
@@ -27,7 +27,7 @@ CLASSIFICATION_INFO = {
         "name": "Brilliant",
         "symbol": "!!",
         "color": "#1baca6", # Teal
-        "description": "A stunning piece sacrifice that leads to a winning or decisive advantage."
+        "description": "A sound piece sacrifice with verified compensation."
     },
     MoveClassification.GREAT: {
         "name": "Great Move",
@@ -39,7 +39,7 @@ CLASSIFICATION_INFO = {
         "name": "Best Move",
         "symbol": "★",
         "color": "#81b64c", # Green
-        "description": "The engine's top recommendation."
+        "description": "An engine recommendation with no evaluation loss."
     },
     MoveClassification.EXCELLENT: {
         "name": "Excellent",
@@ -116,6 +116,14 @@ def loses_moved_piece(board_before: chess.Board, board_after: chess.Board, playe
             return True
     return False
 
+
+def _grading_loss(win_loss, cp_loss, novice_weight, finite_scores):
+    loss = win_loss * (1.0 - 0.7 * novice_weight)
+    if finite_scores:
+        loss = max(loss, min(cp_loss * 0.05, 15.0) * novice_weight)
+    return loss
+
+
 def classify_move(
     board_before: chess.Board,
     board_after: chess.Board,
@@ -128,10 +136,12 @@ def classify_move(
     best_cp: Optional[int],
     is_book_move: bool = False,
     prev_was_opponent_blunder: bool = False,
-    is_recapture_move: bool = False
+    is_recapture_move: bool = False,
+    played_mate: Optional[int] = None,
+    player_elo: Optional[int] = None
 ) -> Dict[str, Any]:
     """
-    Calibrated Chess.com-style 10-tier classification with Win-Margin Immunity and strict Miss logic.
+    Grade practical winning-chance loss; centipawns remain diagnostic evidence.
     """
     # 0. Forced move: Only 1 legal move in the position
     num_legal = board_before.legal_moves.count()
@@ -139,15 +149,6 @@ def classify_move(
         return {
             "classification": MoveClassification.FORCED,
             **CLASSIFICATION_INFO[MoveClassification.FORCED],
-            "win_loss": 0.0,
-            "cp_loss": 0
-        }
-
-    # 0.5. Checkmate delivered override: Always Great Move
-    if board_after.is_checkmate():
-        return {
-            "classification": MoveClassification.GREAT,
-            **CLASSIFICATION_INFO[MoveClassification.GREAT],
             "win_loss": 0.0,
             "cp_loss": 0
         }
@@ -167,32 +168,29 @@ def classify_move(
         cp_loss = max(0, best_cp - played_cp)
 
     is_exact_best = (played_move.uci() == best_move_uci)
+    best_mate = top_moves[0].get('mate') if top_moves else None
+    # shortcut: novice calibration from 11 supplied games; validate wider rating ranges before extending it.
+    novice_weight = max(0.0, min(1.0, (1800 - player_elo) / 600)) if player_elo and player_elo > 0 else 0.0
+    grading_loss = _grading_loss(win_loss, cp_loss, novice_weight, played_mate is None and best_mate is None)
 
-    # 2. BRILLIANT MOVE (!!)
-    # Criteria (Requirement R1):
-    # - Not an opening book move, forced move, or recapture
-    # - Genuine material sacrifice (active, passive, or clearance)
-    # - Engine rank: Exact #1 engine move (is_exact_best == True and win_loss <= 0.8)
-    # - Sound / winning position (played_win_pct >= 54.0 or played_cp >= 50)
-    # - Strict Tactical Follow-up Verification (Forced mate or material regain / decisive eval in PV)
-    is_brilliant_candidate = False
-    if not is_book_move and num_legal > 1 and not is_recapture_move:
-        # Case A: Exact top engine move with sound position
-        if is_exact_best and win_loss <= 2.0 and (played_win_pct >= 40.0 or (played_cp is not None and played_cp >= 0)):
-            is_brilliant_candidate = True
-        # Case B: Decisive sound tactical sacrifice (e.g. Game 1 14... Nxd4, Game 6 19... Bf5)
-        elif played_win_pct >= 75.0 and (played_cp is not None and played_cp >= 250) and win_loss <= 10.0:
-            is_brilliant_candidate = True
-
-    if is_brilliant_candidate:
+    # A sacrifice needs its own continuation, not the best alternative's PV.
+    played_info = next((entry for entry in top_moves if entry.get('move_uci') == played_move.uci()), None)
+    second_best_win = top_moves[1].get('win_percent', 50.0) if len(top_moves) >= 2 else 50.0
+    full_ranking = len(top_moves) >= 2 and all(entry.get('is_full_search', False) for entry in top_moves[:2])
+    sound_sacrifice = (win_loss <= 2.0 and played_win_pct >= 50.0 or
+                      win_loss * (1.0 - 0.7 * novice_weight) <= 5.0
+                      and played_win_pct >= 75.0 and played_cp is not None and played_cp >= 250)
+    already_winning = (full_ranking and second_best_win >= 97.0 or
+                       best_mate is None and best_cp is not None and best_cp >= 1000)
+    if (not is_recapture_move and sound_sacrifice and played_info
+            and not already_winning):
         sacrifice = detect_sacrifice(board_before, board_after, played_move)
         if sacrifice:
-            top_info = top_moves[0] if top_moves else None
             is_verified = verify_tactical_followup(
                 board_after,
                 board_before.turn,
                 sacrifice,
-                top_info,
+                played_info,
                 before_board=board_before,
                 move=played_move,
                 played_win_pct=played_win_pct,
@@ -207,18 +205,15 @@ def classify_move(
                     "sacrifice": sacrifice
                 }
 
-    # 3. GREAT MOVE (!)
-    # Criteria:
-    # - Top engine move
-    # - NOT an obvious recapture
-    # - >= 2 legal moves available
-    # - Only move maintaining advantage or saving game (gap to 2nd move >= 10.0% win prob or >= 140 cp)
-    if is_exact_best and not is_recapture_move and num_legal >= 2 and len(top_moves) >= 2:
-        second_best_win = top_moves[1].get("win_percent", 0.0)
-        second_best_cp = top_moves[1].get("cp", 0)
-        gap_win = best_win_pct - second_best_win
-        gap_cp = (best_cp - second_best_cp) if (best_cp is not None and second_best_cp is not None) else 0
-        if (gap_win >= 10.0 or gap_cp >= 140) and best_win_pct >= 35.0:
+    # Every alternative must fall below Good under the same grading model.
+    if is_exact_best and not is_recapture_move and full_ranking:
+        second_cp = top_moves[1].get('cp')
+        second_cp_loss = max(0, best_cp - second_cp) if best_cp is not None and second_cp is not None else 0
+        second_loss = _grading_loss(max(0.0, best_win_pct - second_best_win), second_cp_loss,
+                                    novice_weight, best_mate is None and top_moves[1].get('mate') is None)
+        critical = (best_win_pct >= 65.0 > second_best_win or
+                    best_win_pct >= 40.0 > second_best_win)
+        if best_win_pct - second_best_win >= 10.0 and second_loss > 5.0 and critical:
             return {
                 "classification": MoveClassification.GREAT,
                 **CLASSIFICATION_INFO[MoveClassification.GREAT],
@@ -226,9 +221,9 @@ def classify_move(
                 "cp_loss": cp_loss
             }
 
-    # 4. BEST MOVE (★)
-    # A move can ONLY be classified as Best Move if it is actually the #1 engine recommendation!
-    if is_exact_best:
+    # Equal finite engine scores qualify too; rounded probabilities alone do not.
+    if board_after.is_checkmate() or is_exact_best or (played_mate is None and best_cp is not None and
+                         played_cp is not None and played_cp >= best_cp and win_loss == 0.0):
         return {
             "classification": MoveClassification.BEST,
             **CLASSIFICATION_INFO[MoveClassification.BEST],
@@ -236,104 +231,111 @@ def classify_move(
             "cp_loss": cp_loss
         }
 
-    # For suboptimal moves (played_move != best_move):
-    is_overwhelmingly_winning = (played_cp is not None and played_cp >= 350) and (played_win_pct >= 85.0)
-    is_completely_lost = (best_win_pct <= 5.0)
+    # Immediate mate remains decisive; a distant mate in an already bad position is a Mistake.
+    if played_mate is not None and played_mate < 0 and best_win_pct > 5.0:
+        mate_grade = (MoveClassification.BLUNDER if best_win_pct >= 40.0 or played_mate >= -3
+                      else MoveClassification.MISTAKE)
+        return {"classification": mate_grade,
+                **CLASSIFICATION_INFO[mate_grade],
+                "win_loss": win_loss, "cp_loss": cp_loss}
+
+    # Retain decisive rook/queen losses and cheap forks even for novice ratings.
+    decisive_loss = best_win_pct >= 80.0 and played_win_pct <= 30.0 and win_loss >= 20.0
+    if decisive_loss:
+        grading_loss = max(grading_loss, 20.0)
+    if played_info and win_loss >= 20.0:
+        line = played_info.get('pv_uci', [])
+        replay = board_before.copy()
+        start_material = sum(PIECE_VALUES[p.piece_type] * (1 if p.color == board_before.turn else -1)
+                             for p in replay.piece_map().values())
+        major_taken = False
+        for index, uci in enumerate(line[:5]):
+            try:
+                step = chess.Move.from_uci(uci)
+            except (ValueError, TypeError):
+                break
+            if step not in replay.legal_moves or index == 0 and step != played_move:
+                break
+            victim = replay.piece_at(step.to_square) if replay.is_capture(step) else None
+            if index % 2 and victim and victim.color == board_before.turn and victim.piece_type in (chess.ROOK, chess.QUEEN):
+                major_taken = True
+            replay.push(step)
+            if index == 1 and cp_loss >= 500 and replay.piece_at(step.to_square).piece_type == chess.PAWN:
+                from .move_evidence import attacks
+                targets = [replay.piece_at(square) for square in attacks(replay, step.to_square)
+                           if replay.piece_at(square) and replay.piece_at(square).color == board_before.turn
+                           and replay.piece_at(square).piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)]
+                if len(targets) >= 2:
+                    grading_loss = max(grading_loss, 20.0)
+                    decisive_loss = True
+            if index >= 2 and index % 2 == 0 and major_taken:
+                material = sum(PIECE_VALUES[p.piece_type] * (1 if p.color == board_before.turn else -1)
+                               for p in replay.piece_map().values())
+                if start_material - material >= 150:
+                    grading_loss = max(grading_loss, 20.0)
+                    decisive_loss = True
+
+    # A Miss can waste a tactical win or the chance to recover an equal position.
+    opportunity = (prev_was_opponent_blunder and best_win_pct >= 40.0 and played_win_pct <= 60.0
+                   and (win_loss >= 15.0 or best_win_pct <= 55.0))
+    best_move = chess.Move.from_uci(best_move_uci) if best_move_uci else None
+    if best_move and best_move in board_before.legal_moves and board_before.is_capture(best_move):
+        best_after = board_before.copy()
+        victim = board_before.piece_at(best_move.to_square)
+        best_after.push(best_move)
+        gain = PIECE_VALUES.get(victim.piece_type, 0) if victim else 100
+        if any(reply.to_square == best_move.to_square and best_after.is_capture(reply) for reply in best_after.legal_moves):
+            gain -= PIECE_VALUES[best_after.piece_at(best_move.to_square).piece_type]
+        from .move_evidence import attacks
+        pawn_attack = (best_after.piece_at(best_move.to_square).piece_type == chess.PAWN and
+                       any(best_after.piece_at(square) and best_after.piece_at(square).color != board_before.turn
+                           and best_after.piece_at(square).piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+                           for square in attacks(best_after, best_move.to_square)))
+        major_attack = any(best_after.piece_at(square) and best_after.piece_at(square).color != board_before.turn
+                           and best_after.piece_at(square).piece_type in (chess.ROOK, chess.QUEEN)
+                           for square in attacks(best_after, best_move.to_square))
+        opportunity |= (gain >= 100 and played_move.to_square != best_move.to_square
+                        and (50.0 <= best_win_pct and played_win_pct <= 55.0
+                             or major_attack and prev_was_opponent_blunder) or pawn_attack)
+    if opportunity and grading_loss >= 5.0 and not decisive_loss:
+        return {"classification": MoveClassification.MISS, **CLASSIFICATION_INFO[MoveClassification.MISS],
+                "win_loss": win_loss, "cp_loss": cp_loss, "grading_loss": grading_loss}
 
     # 5. EXCELLENT MOVE (✓)
-    # Runner-up move with negligible loss (<= 1.5% win loss, <= 25 cp)
-    if (win_loss <= 1.5 and cp_loss <= 25) or (is_overwhelmingly_winning and cp_loss <= 35):
+    if grading_loss <= 2.0:
         return {
             "classification": MoveClassification.EXCELLENT,
             **CLASSIFICATION_INFO[MoveClassification.EXCELLENT],
             "win_loss": win_loss,
-            "cp_loss": cp_loss
+            "cp_loss": cp_loss, "grading_loss": grading_loss
         }
 
     # 6. GOOD MOVE (✓)
-    # Solid move (<= 4.0% win loss, <= 60 cp)
-    if (win_loss <= 4.0 and cp_loss <= 60) or (is_overwhelmingly_winning and cp_loss <= 90):
+    if grading_loss <= 5.0:
         return {
             "classification": MoveClassification.GOOD,
             **CLASSIFICATION_INFO[MoveClassification.GOOD],
             "win_loss": win_loss,
-            "cp_loss": cp_loss
-        }
-
-    # 7. INACCURACY (?!) in winning positions
-    if is_overwhelmingly_winning:
-        return {
-            "classification": MoveClassification.INACCURACY,
-            **CLASSIFICATION_INFO[MoveClassification.INACCURACY],
-            "win_loss": win_loss,
-            "cp_loss": cp_loss
-        }
-
-    # Check if best move was capturing an opponent piece (hanging piece or major tactical capture)
-    best_move_obj = chess.Move.from_uci(best_move_uci) if best_move_uci else None
-    best_is_piece_capture = False
-    captured_piece_val = 0
-    if best_move_obj and board_before.is_capture(best_move_obj):
-        target_p = board_before.piece_at(best_move_obj.to_square)
-        if target_p:
-            val_map = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900}
-            captured_piece_val = val_map.get(target_p.piece_type, 100)
-            if captured_piece_val >= 300 or not board_before.is_attacked_by(not board_before.turn, best_move_obj.to_square):
-                best_is_piece_capture = True
-
-    # Check if best move had forced checkmate
-    best_had_forced_mate = False
-    if top_moves and len(top_moves) > 0:
-        b_mate = top_moves[0].get("mate")
-        if b_mate is not None and b_mate > 0:
-            best_had_forced_mate = True
-
-    # Check if player actively hung their own piece on this move
-    played_hung_own_piece = loses_moved_piece(board_before, board_after, played_move)
-
-    # 8. STRICT MISS (✕)
-    # Chess.com Definition: Missed tactical win, missed capture of hanging piece, missed mate,
-    # or failed to punish opponent's blunder without actively hanging own piece.
-    is_miss = False
-    if not is_exact_best and not is_book_move:
-        # Case A: Best move captured an opponent piece/rook/queen and player failed to take it
-        if best_is_piece_capture and (win_loss >= 10.0 or cp_loss >= 120) and not played_hung_own_piece:
-            is_miss = True
-        # Case B: Best move had forced checkmate, and player missed it
-        elif best_had_forced_mate and (win_loss >= 12.0 or cp_loss >= 150):
-            is_miss = True
-        # Case C: Opponent blundered/erred, and player failed to punish it
-        elif prev_was_opponent_blunder and best_win_pct >= 60.0 and (win_loss >= 10.0 or cp_loss >= 120):
-            is_miss = True
-        # Case D: Decisively winning position let slip without actively hanging own piece
-        elif best_win_pct >= 68.0 and played_win_pct <= 52.0 and (win_loss >= 16.0 or cp_loss >= 180) and not played_hung_own_piece:
-            is_miss = True
-
-    if is_miss:
-        return {
-            "classification": MoveClassification.MISS,
-            **CLASSIFICATION_INFO[MoveClassification.MISS],
-            "win_loss": win_loss,
-            "cp_loss": cp_loss
+            "cp_loss": cp_loss, "grading_loss": grading_loss
         }
 
     # 9. BLUNDER (??)
-    # Severity must follow evaluation loss, never an attack-count heuristic alone.
-    if not is_completely_lost and (win_loss >= 20.0 or cp_loss >= 250 or (best_win_pct >= 68.0 and played_win_pct <= 42.0)):
+    # A finite decline that stays winning or starts already bad is at most a Mistake; new mate was checked above.
+    if grading_loss >= 20.0 and best_win_pct >= 40.0 and played_win_pct < 65.0:
         return {
             "classification": MoveClassification.BLUNDER,
             **CLASSIFICATION_INFO[MoveClassification.BLUNDER],
             "win_loss": win_loss,
-            "cp_loss": cp_loss
+            "cp_loss": cp_loss, "grading_loss": grading_loss
         }
 
-    # 10. MISTAKE (?)
-    if win_loss >= 8.0 or cp_loss >= 90:
+    # Published loss cutoffs; the probability model remains an approximation.
+    if grading_loss >= 10.0:
         return {
             "classification": MoveClassification.MISTAKE,
             **CLASSIFICATION_INFO[MoveClassification.MISTAKE],
             "win_loss": win_loss,
-            "cp_loss": cp_loss
+            "cp_loss": cp_loss, "grading_loss": grading_loss
         }
 
     # 11. INACCURACY (?!) Fallback
@@ -341,37 +343,23 @@ def classify_move(
         "classification": MoveClassification.INACCURACY,
         **CLASSIFICATION_INFO[MoveClassification.INACCURACY],
         "win_loss": win_loss,
-        "cp_loss": cp_loss
+        "cp_loss": cp_loss, "grading_loss": grading_loss
     }
 
 def calculate_move_accuracy(win_loss: float, cp_loss: int = 0, classification: Optional[str] = None) -> float:
     """
-    Calibrated CAPS2 formula with move tier anchoring matching Chess.com game reviews.
+    Continuous winning-chance accuracy, without arbitrary penalties for tier names.
     """
     if classification in [MoveClassification.BOOK, MoveClassification.FORCED, MoveClassification.BRILLIANT, MoveClassification.GREAT, MoveClassification.BEST]:
         return 100.0
-    if classification == MoveClassification.EXCELLENT:
-        return round(max(86.0, 95.0 - min(30, cp_loss) * 0.25), 1)
-    if classification == MoveClassification.GOOD:
-        return round(max(68.0, 80.0 - min(60, cp_loss) * 0.18), 1)
-    if classification == MoveClassification.INACCURACY:
-        return round(max(35.0, 56.0 - min(100, cp_loss) * 0.18), 1)
-    if classification == MoveClassification.MISTAKE:
-        return round(max(12.0, 28.0 - min(150, cp_loss) * 0.10), 1)
-    if classification == MoveClassification.MISS:
-        return round(max(5.0, 18.0 - min(150, cp_loss) * 0.08), 1)
-    if classification == MoveClassification.BLUNDER:
-        return round(max(0.0, 8.0 - min(200, cp_loss) * 0.04), 1)
-
-    effective_loss = max(win_loss, (cp_loss - 20) / 20.0 if cp_loss > 20 else 0.0)
     try:
-        raw = 103.1668 * math.exp(-0.04354 * max(0.0, effective_loss)) - 3.1669
+        raw = 103.1668 * math.exp(-0.04354 * max(0.0, win_loss)) - 3.1669
         return round(max(0.0, min(100.0, raw)), 1)
     except OverflowError:
         return 0.0
 
 def calculate_game_accuracy(move_accuracies: List[float], cp_losses: Optional[List[int]] = None) -> float:
-    """Calculates overall game CAPS2 accuracy score from individual move accuracy scores."""
+    """Mean move accuracy, excluding forced moves in the caller."""
     if not move_accuracies:
         return 100.0
     return round(sum(move_accuracies) / len(move_accuracies), 1)
@@ -383,15 +371,15 @@ def estimate_performance_rating(
     opp_elo: Optional[int] = None
 ) -> int:
     """
-    Estimates Chess.com-style game performance rating from CAPS2 accuracy.
+    Estimates game performance rating from ChessTutor's move accuracy.
     Context-aware when player/opponent Elo ratings are available from PGN headers.
-    Anchored to Chess.com ground truth across 350 - 3500 Elo spectrum.
+    This heuristic is not Chess.com's proprietary performance calculation.
     """
     if player_elo and player_elo > 0:
         base_elo = float(player_elo)
         opp_factor = (float(opp_elo) - base_elo) * 0.15 if (opp_elo and opp_elo > 0) else 0.0
 
-        # Chess.com baseline accuracy expectation curve:
+        # Estimated baseline accuracy curve:
         # ~400 Elo -> 63% expected
         # ~1000 Elo -> 69% expected
         # ~2800 Elo -> 84% expected
@@ -417,7 +405,7 @@ def estimate_performance_rating(
         else:
             perf -= 60
 
-        # Clamp within reasonable Chess.com performance ranges
+        # Keep the estimate within the supported rating range.
         return max(100, min(3850, int(round(perf / 10.0) * 10)))
 
     # Fallback when Elo is not specified in PGN

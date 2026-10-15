@@ -36,11 +36,11 @@ export default function PlayerBar({
 
         {/* Player Name & Badges */}
         <div className="flex items-center gap-1.5 shrink-0 max-w-[140px] sm:max-w-[190px] truncate">
-          <span className="text-xs font-black tracking-tight text-gray-100 truncate" title={name}>
+          <span className="player-name text-xs font-black tracking-tight text-gray-100 truncate" title={name}>
             {name}
           </span>
           {rating && (
-            <span className="text-[10px] font-mono font-semibold text-gray-400 bg-black/40 px-1.5 py-0.5 rounded border border-[#383530]">
+            <span className="player-rating text-[10px] font-mono font-semibold text-gray-400 bg-black/40 px-1.5 py-0.5 rounded border border-[#383530]">
               {rating}
             </span>
           )}

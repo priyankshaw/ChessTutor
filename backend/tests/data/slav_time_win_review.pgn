@@ -1,0 +1,27 @@
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.10.10"]
+[Round "-"]
+[White "PriyankShaw8"]
+[Black "gGunn1"]
+[Result "1-0"]
+[WhiteElo "839"]
+[BlackElo "803"]
+[ECO "D15"]
+[UTCTime "10:46:56"]
+[UTCDate "2026.10.10"]
+[TimeControl "180+2"]
+[Termination "PriyankShaw8 won on time"]
+[CurrentPosition "3r2k1/3b1p2/8/P2Pq1p1/1P3p1p/3B1Q1P/5PP1/1R4K1 b - - 0 32"]
+[Timezone "UTC"]
+[ECOUrl "https://www.chess.com/openings/Slav-Defense-Modern-Three-Knights-Variation-4...Bf5"]
+[StartTime "10:46:56"]
+[EndDate "2026.10.10"]
+[EndTime "10:54:29"]
+[Link "https://www.chess.com/game/live/185103470030"]
+
+1. d4 d5 2. c4 c6 3. Nc3 Bf5 4. Nf3 Nf6 5. Bg5 h6 6. Bxf6 exf6 7. e3 Be7
+8. Be2 O-O 9. O-O a6 10. cxd5 cxd5 11. Qb3 Qd7 12. Nxd5 Be6 13. Nxe7+ Qxe7
+14. Qc2 f5 15. Ne5 Nc6 16. Nxc6 bxc6 17. Qxc6 Rfb8 18. b3 Rc8 19. Qf3 Qg5
+20. Rfd1 Rd8 21. d5 Bd7 22. Rac1 Rac8 23. Bxa6 Rxc1 24. Rxc1 h5 25. h3 h4
+26. a4 Qf6 27. Bd3 g5 28. e4 f4 29. a5 Qb2 30. Rb1 Qc3 31. e5 Qxe5 32. b4 1-0

@@ -1,6 +1,5 @@
 import React from 'react';
 import { X, Sliders, Volume2, Cpu, Sparkles } from 'lucide-react';
-import { soundFx } from '../utils/sound';
 
 export default function SettingsModal({
   isOpen,
@@ -12,9 +11,6 @@ export default function SettingsModal({
 
   const handleChange = (key, val) => {
     const updated = { ...settings, [key]: val };
-    if (key === 'soundEnabled') {
-      soundFx.enabled = val;
-    }
     onSaveSettings(updated);
   };
 
@@ -47,17 +43,17 @@ export default function SettingsModal({
             </div>
             <input
               type="range"
-              min="8"
-              max="20"
+              min="10"
+              max="22"
               step="1"
               value={settings.depth}
               onChange={(e) => handleChange('depth', parseInt(e.target.value, 10))}
               className="w-full accent-[#81b64c] cursor-pointer"
             />
             <div className="flex justify-between text-[10px] text-gray-500 mt-1">
-              <span>8 (Instant)</span>
+              <span>10 (Fast)</span>
               <span>14 (Recommended)</span>
-              <span>20 (Deep)</span>
+              <span>22 (Deep)</span>
             </div>
           </div>
 

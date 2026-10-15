@@ -77,7 +77,8 @@ class BeginnerReadabilityTests(unittest.TestCase):
         explanation = generate_heuristic_explanation(board, after, played, best, reply, 'inaccuracy')
         self.assertNotIn('Engine reply', explanation['why_played'])
         self.assertNotIn('Bd2', explanation['why_played'])
-        self.assertIn('pawn', explanation['why_played'])
+        self.assertIn('Misses attacking', explanation['why_played'])
+        self.assertIn('queen on b3', explanation['why_played'])
 
     def test_recapture_tradeoff_is_explained_even_below_the_inaccuracy_threshold(self):
         board = self.board_at(13)
@@ -90,6 +91,17 @@ class BeginnerReadabilityTests(unittest.TestCase):
         self.assertEqual(explanation['teaching']['label'], 'Trade-off')
         self.assertIn('White can chase it with e4', explanation['why_played'])
         self.assertIn('f6 to defend h7', explanation['why_best'])
+
+    def test_good_alternative_does_not_get_missed_opportunity_criticism(self):
+        board = self.board_at(13)
+        move = board.parse_san('Nxd5')
+        after = board.copy()
+        after.push(move)
+        explanation = generate_heuristic_explanation(board, after, move,
+            {'move_uci': board.parse_san('Na5').uci()}, None, 'good')
+        self.assertNotIn('Misses', explanation['why_played'])
+        self.assertNotIn('Misses', explanation['complete_why_played'])
+        self.assertIn('pawn on d5', explanation['why_played'])
 
     def test_rook_for_bishop_is_an_offer_not_a_routine_equal_exchange(self):
         board = self.board_at(28)

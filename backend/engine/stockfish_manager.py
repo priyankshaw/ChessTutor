@@ -55,7 +55,7 @@ def ensure_stockfish() -> str:
         return STOCKFISH_EXE
     except Exception as e:
         logger.error(f"Failed to auto-download Stockfish: {e}")
-        print(f"Warning: Stockfish download failed ({e}). Engine analysis will use heuristic fallback.")
+        print(f"Warning: Stockfish download failed ({e}). Game review requires a working Stockfish engine.")
         return ""
 
 if __name__ == "__main__":

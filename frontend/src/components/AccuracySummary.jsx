@@ -94,7 +94,7 @@ export default function AccuracySummary({
               {accuracy.white}%
             </div>
             <div className="flex items-center gap-1 text-[11px] text-gray-400 font-semibold mt-0.5">
-              <span>CAPS2 Accuracy</span>
+              <span>Accuracy estimate</span>
             </div>
             {accuracy.white_performance && (
               <div className="inline-flex items-center gap-1 px-2 py-0.5 mt-2 rounded bg-[#2b271d] text-[#f0c15c] text-[11px] font-bold border border-[#524424]">
@@ -121,7 +121,7 @@ export default function AccuracySummary({
               {accuracy.black}%
             </div>
             <div className="flex items-center gap-1 text-[11px] text-gray-400 font-semibold mt-0.5">
-              <span>CAPS2 Accuracy</span>
+              <span>Accuracy estimate</span>
             </div>
             {accuracy.black_performance && (
               <div className="inline-flex items-center gap-1 px-2 py-0.5 mt-2 rounded bg-[#2b271d] text-[#f0c15c] text-[11px] font-bold border border-[#524424]">

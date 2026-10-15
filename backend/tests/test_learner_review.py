@@ -122,11 +122,13 @@ class LearnerReviewTests(unittest.TestCase):
             self.assertIn('Nxf3', result[field])
             self.assertNotIn('gaining material', result[field])
 
-    def test_queen_offer_names_the_recapture_instead_of_a_free_capture_warning(self):
+    def test_queen_offer_is_a_trade_with_a_verified_recapture(self):
         board = self.board_at(55)
         result = self.explain(board, 'Qe5', ['Ne5'], ['Qxe5', 'dxe5'])
-        self.assertIn('Offers a queen exchange', result['why_played'])
-        self.assertIn('dxe5', result['why_played'])
+        self.assertTrue(result['why_played'].startswith('Offers a queen trade on e5.'))
+        self.assertNotIn(result['why_best'], result['why_played'])
+        self.assertTrue(result['why_best'])
+        self.assertEqual([step['san'] for step in result['refutation_steps'][:2]], ['Qxe5', 'dxe5'])
 
     def test_passed_pawn_explains_promotion_goal_in_both_colors(self):
         for mirrored in (False, True):

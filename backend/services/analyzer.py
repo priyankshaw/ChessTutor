@@ -3,8 +3,8 @@ import asyncio
 import chess
 import chess.pgn
 import logging
-from typing import Dict, Any, List, Optional
-from ..engine.evaluator import StockfishEvaluator
+from typing import Awaitable, Callable, Dict, Any, List, Optional
+from ..engine.evaluator import StockfishEvaluator, compare_played_move
 from ..engine.classifier import (
     classify_move,
     calculate_game_accuracy,
@@ -28,21 +28,48 @@ class GameAnalyzer:
         use_ai: bool = False,
         ollama_url: Optional[str] = None,
         ollama_model: Optional[str] = None,
-        gemini_api_key: Optional[str] = None
+        gemini_api_key: Optional[str] = None,
+        on_progress: Optional[Callable[[Dict[str, int]], Awaitable[None]]] = None
     ) -> Dict[str, Any]:
         """
-        Parses PGN and performs deep move-by-move Stockfish evaluation with WDL accuracy and dynamic GM explanations.
+        Parse PGN and build move-by-move Stockfish reviews with estimated accuracy.
         """
         pgn_io = io.StringIO(pgn_text.strip())
         game = chess.pgn.read_game(pgn_io)
-        if not game:
+        if not game or game.errors:
             raise ValueError("Invalid PGN text. Could not parse chess game.")
 
         headers = {k: v for k, v in game.headers.items()}
+        def parse_elo(val):
+            try:
+                value = int(val)
+                return value if 0 < value <= 4000 else None
+            except (ValueError, TypeError):
+                return None
+        white_elo = parse_elo(headers.get("WhiteElo"))
+        black_elo = parse_elo(headers.get("BlackElo"))
         board = game.board()
+        if not board.is_valid():
+            raise ValueError("Invalid starting position in PGN.")
 
         moves = list(game.mainline_moves())
         total_moves = len(moves)
+        if not total_moves:
+            raise ValueError("This PGN has no moves to review.")
+        starts_black = int(board.turn == chess.BLACK)
+        total_full_moves = (total_moves + starts_black + 1) // 2
+
+        async def report_progress(completed_plies):
+            if on_progress:
+                completed_moves = total_full_moves if completed_plies == total_moves else (completed_plies + starts_black) // 2
+                await on_progress({
+                    "completed_plies": completed_plies,
+                    "total_plies": total_moves,
+                    "completed_moves": completed_moves,
+                    "total_moves": total_full_moves,
+                })
+
+        await report_progress(0)
         
         history_san: List[str] = []
         still_in_book = True
@@ -68,14 +95,14 @@ class GameAnalyzer:
         def get_eval(board_obj: chess.Board) -> Dict[str, Any]:
             fen_key = board_obj.fen()
             if fen_key not in position_cache:
-                position_cache[fen_key] = self.evaluator.evaluate_position(board_obj, depth=min(depth, 16), multipv=2)
+                position_cache[fen_key] = self.evaluator.evaluate_position(board_obj, depth=depth, multipv=2)
             return position_cache[fen_key]
 
         from ..engine.tactics import is_recapture
 
         for idx, move in enumerate(moves):
             color = "white" if board.turn == chess.WHITE else "black"
-            move_number = (idx // 2) + 1
+            move_number = board.fullmove_number
             san = board.san(move)
             history_san.append(san)
             fen_before = board.fen()
@@ -107,6 +134,7 @@ class GameAnalyzer:
                 best_cp = 15 if color == "white" else -15
                 played_win_pct = 50.0
                 played_cp = best_cp
+                played_mate = None
                 eval_before = {
                     "best_move": {
                         "move_uci": best_uci,
@@ -137,23 +165,31 @@ class GameAnalyzer:
                 if board.is_checkmate():
                     played_win_pct = 100.0
                     played_cp = 10000
+                    played_mate = 0
                     eval_after = None
                 # If played move is identical to best move, synchronize evaluations without extra search
                 elif move.uci() == best_uci:
                     played_win_pct = best_win_pct
                     played_cp = best_cp
+                    played_mate = best_move_info.get('mate') if best_move_info else None
                     eval_after = None
                 else:
                     # 4. Evaluate position AFTER move (opponent's perspective, cached)
                     eval_after = await asyncio.to_thread(get_eval, board)
-                    opp_win_pct = eval_after.get("win_percent", 50.0)
-                    played_win_pct = round(100.0 - opp_win_pct, 1)
-                    
-                    opp_cp = eval_after.get("eval_cp", 0)
-                    played_cp = -opp_cp if opp_cp is not None else 0
+                    eval_before, played_info = await asyncio.to_thread(
+                        compare_played_move, self.evaluator, board_before_copy, move,
+                        eval_before, eval_after, depth)
+                    best_move_info = eval_before['best_move']
+                    best_uci = best_move_info['move_uci']
+                    best_san = best_move_info['move_san']
+                    best_win_pct = best_move_info['win_percent']
+                    best_cp = best_move_info['cp']
+                    played_cp = played_info['cp']
+                    played_win_pct = played_info['win_percent']
+                    played_mate = played_info.get('mate')
 
             # 5. Classify Move
-            prev_was_blunder = (prev_classification in [MoveClassification.BLUNDER, MoveClassification.MISTAKE])
+            prev_was_blunder = (prev_classification in [MoveClassification.BLUNDER, MoveClassification.MISTAKE, MoveClassification.MISS])
             classification_data = classify_move(
                 board_before=board_before_copy,
                 board_after=board,
@@ -166,7 +202,9 @@ class GameAnalyzer:
                 best_cp=best_cp,
                 is_book_move=is_book,
                 prev_was_opponent_blunder=prev_was_blunder,
-                is_recapture_move=is_rec
+                is_recapture_move=is_rec,
+                played_mate=played_mate,
+                player_elo=white_elo if color == 'white' else black_elo
             )
 
             c_key = classification_data["classification"]
@@ -227,18 +265,10 @@ class GameAnalyzer:
             white_win_percent = round(max(3.0, min(97.0, float(raw_white_win))), 1)
 
             if board.is_checkmate():
-                played_mate = 0
                 white_mate = 0
                 white_cp = 10000 if color == "white" else -10000
-            elif eval_after is not None and eval_after.get("eval_mate") is not None:
-                opp_mate = eval_after.get("eval_mate")
-                played_mate = -opp_mate
-                white_mate = played_mate if color == "white" else -played_mate
-                white_cp = played_cp if color == "white" else -played_cp
             else:
-                raw_mate = eval_before.get("eval_mate")
-                played_mate = raw_mate
-                white_mate = (raw_mate if color == "white" else -raw_mate) if raw_mate is not None else None
+                white_mate = (played_mate if color == "white" else -played_mate) if played_mate is not None else None
                 white_cp = played_cp if color == "white" else -played_cp
 
             analyzed_positions.append({
@@ -269,21 +299,14 @@ class GameAnalyzer:
                 "classification": classification_data,
                 "explanation": explanation
             })
+            # Report only fully evaluated, classified and explained positions.
+            await report_progress(idx + 1)
 
-        # Calculate final Game CAPS2 Accuracy & Performance Ratings
+        # Calculate game accuracy and estimated performance ratings.
         white_accuracy = calculate_game_accuracy(white_accuracies)
         black_accuracy = calculate_game_accuracy(black_accuracies)
         result_str = headers.get("Result", "")
         
-        def parse_elo(val):
-            try:
-                return int(val) if val and str(val).isdigit() else None
-            except Exception:
-                return None
-
-        white_elo = parse_elo(headers.get("WhiteElo"))
-        black_elo = parse_elo(headers.get("BlackElo"))
-
         white_perf = estimate_performance_rating(
             white_accuracy,
             is_winner=(result_str == "1-0"),

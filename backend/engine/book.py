@@ -122,6 +122,22 @@ def _init_book():
 
 _init_book()
 
+def _standard_history_matches(san_history: List[str], board_after: Optional[chess.Board]) -> bool:
+    if board_after is None:
+        return True
+    # Full reviews retain their root, so checking the opening never replays a long game.
+    if len(board_after.move_stack) == len(san_history):
+        return board_after.root().epd() == chess.Board().epd()
+    if len(san_history) > 30:
+        return False
+    replay = chess.Board()
+    try:
+        for san in san_history:
+            replay.push_san(san)
+    except ValueError:
+        return False
+    return replay.epd() == board_after.epd()
+
 def _is_step_in_book(sub_history: List[str], board: Optional[chess.Board] = None) -> bool:
     """Checks whether a single prefix or board position matches book theory."""
     seq = " ".join(sub_history).strip()
@@ -169,6 +185,8 @@ def check_book_move(san_history: List[str], board_after: Optional[chess.Board] =
     """
     if not san_history or len(san_history) > 30:
         return None
+    if not _standard_history_matches(san_history, board_after):
+        return None
 
     # CRITICAL: Book moves must follow an unbroken sequence from ply 1.
     # If any prior move was off-book, subsequent moves cannot be book moves.
@@ -204,9 +222,10 @@ def get_game_opening(san_history: List[str], board_after: Optional[chess.Board] 
     Traverses from the deepest move backward to find the exact named variation.
     """
     matched = {"eco": "A00", "name": "Custom / Unnamed Opening"}
+    sequence_matches = _standard_history_matches(san_history, board_after)
 
     # 1. Longest sub-sequence match
-    for i in range(min(30, len(san_history)), 0, -1):
+    for i in range(min(30, len(san_history)) if sequence_matches else 0, 0, -1):
         sub_seq = " ".join(san_history[:i]).strip()
         if sub_seq in OPENINGS_MAP:
             return OPENINGS_MAP[sub_seq]
@@ -221,7 +240,7 @@ def get_game_opening(san_history: List[str], board_after: Optional[chess.Board] 
             pass
 
     # 3. First move fallback
-    if san_history:
+    if san_history and sequence_matches:
         first = san_history[0]
         if first in OPENINGS_MAP:
             return OPENINGS_MAP[first]

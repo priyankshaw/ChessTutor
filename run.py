@@ -5,6 +5,7 @@ import webbrowser
 import threading
 import time
 import subprocess
+import socket
 import urllib.request
 import uvicorn
 
@@ -15,22 +16,10 @@ PORT = 8000
 HOST = "127.0.0.1"
 URL = f"http://{HOST}:{PORT}"
 
-def free_port(port=PORT):
-    """Ensure port is not blocked by lingering zombie processes from previous test runs."""
-    if sys.platform == "win32":
-        try:
-            cmd = f'netstat -ano | findstr ":{port}" | findstr "LISTENING"'
-            out = subprocess.check_output(cmd, shell=True, text=True, stderr=subprocess.DEVNULL)
-            current_pid = str(os.getpid())
-            for line in out.strip().splitlines():
-                parts = line.strip().split()
-                if len(parts) >= 5:
-                    pid = parts[-1]
-                    if pid != current_pid and pid != "0":
-                        print(f"Releasing port {port} from old process PID {pid}...")
-                        subprocess.run(f'taskkill /F /PID {pid}', shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+def ensure_port_available(port=PORT):
+    """Check availability without stopping the application that owns this port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind((HOST, port))
 
 def ensure_frontend():
     """Ensure frontend dist is built."""
@@ -59,7 +48,11 @@ def wait_and_open_browser(timeout=25):
     webbrowser.open(URL)
 
 def main():
-    free_port(PORT)
+    try:
+        ensure_port_available(PORT)
+    except OSError:
+        print(f"Cannot start ChessTutor: {URL} is already in use or unavailable. Close the other server and retry.")
+        return 1
     ensure_frontend()
     threading.Thread(target=wait_and_open_browser, daemon=True).start()
     
@@ -67,4 +60,4 @@ def main():
     uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=dev_mode, log_level="info")
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

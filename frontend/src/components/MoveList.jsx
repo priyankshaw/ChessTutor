@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, ThumbsUp } from 'lucide-react';
 
 export default function MoveList({
@@ -25,27 +25,29 @@ export default function MoveList({
     }
   }, [currentIndex]);
 
-  // Group positions into pairs sequentially
-  const moveRows = [];
-  let currentRow = null;
+  const moveRows = useMemo(() => {
+    const moveRows = [];
+    let currentRow = null;
 
-  positions.forEach((pos, idx) => {
-    const moveNum = pos.move_number || (Math.floor(idx / 2) + 1);
-    const item = { ...pos, index: idx };
+    positions.forEach((pos, idx) => {
+      const moveNum = pos.move_number || (Math.floor(idx / 2) + 1);
+      const item = { ...pos, index: idx };
 
-    if (pos.color === 'white') {
-      currentRow = { id: `row-${moveNum}-${idx}`, moveNumber: moveNum, white: item, black: null };
-      moveRows.push(currentRow);
-    } else {
-      // Black move
-      if (currentRow && !currentRow.black && currentRow.moveNumber === moveNum) {
-        currentRow.black = item;
-      } else {
-        currentRow = { id: `row-${moveNum}-${idx}`, moveNumber: moveNum, white: null, black: item };
+      if (pos.color === 'white') {
+        currentRow = { id: `row-${moveNum}-${idx}`, moveNumber: moveNum, white: item, black: null };
         moveRows.push(currentRow);
+      } else {
+        // Black move
+        if (currentRow && !currentRow.black && currentRow.moveNumber === moveNum) {
+          currentRow.black = item;
+        } else {
+          currentRow = { id: `row-${moveNum}-${idx}`, moveNumber: moveNum, white: null, black: item };
+          moveRows.push(currentRow);
+        }
       }
-    }
-  });
+    });
+    return moveRows;
+  }, [positions]);
 
   return (
     <div data-testid="move-list" className="flex flex-col bg-[#262421] rounded-2xl border border-[#3d3a34] overflow-hidden shadow-lg h-[310px] shrink-0">

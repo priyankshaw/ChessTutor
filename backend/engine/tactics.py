@@ -288,6 +288,18 @@ def verify_tactical_followup(*args, **kwargs) -> bool:
     if not sacrifice or after_board is None:
         return False
 
+    # Stale or malformed candidate lines cannot prove the played sacrifice.
+    if top_move_eval and top_move_eval.get('pv_uci') and before_board is not None:
+        replay = before_board.copy()
+        for index, uci in enumerate(top_move_eval['pv_uci'][:6]):
+            try:
+                candidate = chess.Move.from_uci(uci)
+            except (TypeError, ValueError):
+                return False
+            if candidate not in replay.legal_moves or index == 0 and move is not None and candidate != move:
+                return False
+            replay.push(candidate)
+
     sac_type = sacrifice.get("type")
 
     # Check 1: Top move has forced checkmate
@@ -371,6 +383,7 @@ def verify_tactical_followup(*args, **kwargs) -> bool:
                 if m_opp.to_square == sac_sq:
                     opp_accepted_in_pv = True
 
+            valid_pv = True
             for idx, uci_str in enumerate(pv_uci[:6]):
                 try:
                     m = chess.Move.from_uci(uci_str)
@@ -388,13 +401,14 @@ def verify_tactical_followup(*args, **kwargs) -> bool:
                                 if opp_queens_now < opp_queens_start or opp_rooks_now < opp_rooks_start:
                                     return True
                     else:
+                        valid_pv = False
                         break
                 except Exception:
+                    valid_pv = False
                     break
 
-            # If opponent declines the sacrifice in PV, the sacrifice is justified only if player
-            # maintains an overwhelming decisive advantage (>= +3.0 pawns / >= 80% win prob)
-            if not opp_accepted_in_pv:
+            # Compensation can be a winning attack after acceptance, without material regained.
+            if valid_pv and move is not None and pv_uci[0] == move.uci():
                 top_cp = top_move_eval.get("cp", 0)
                 top_win = top_move_eval.get("win_percent", 0.0)
                 if top_cp is not None and top_cp >= 300 and top_win >= 80.0:

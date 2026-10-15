@@ -7,7 +7,6 @@ LABEL org.opencontainers.image.title="ChessTutor API" \
 # Install system dependencies & Stockfish
 RUN apt-get update && apt-get install -y --no-install-recommends \
     stockfish \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

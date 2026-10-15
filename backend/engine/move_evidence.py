@@ -154,9 +154,9 @@ def short_piece(board, square):
 
 
 def major_fork_targets(board, square):
-    """A knight's legal attacks on at least two enemy queens or rooks."""
+    """A piece's legal attacks on at least two enemy queens or rooks."""
     piece = board.piece_at(square)
-    if not piece or piece.piece_type != chess.KNIGHT:
+    if not piece:
         return []
     targets = [target for target in attacks(board, square)
                if board.piece_at(target) and board.piece_at(target).color != piece.color
@@ -210,11 +210,48 @@ def promotion_purpose(before, move):
     rivals = [square for square in after.pieces(chess.PAWN, opponent)
               if abs(chess.square_file(square) - chess.square_file(move.to_square)) <= 1
               and (chess.square_rank(square) - chess.square_rank(move.to_square)) * direction > 0]
-    advanced_ranks = (4, 5, 6) if mover.color else (1, 2, 3)
+    advanced_ranks = (3, 4, 5, 6) if mover.color else (1, 2, 3, 4)
     if rivals or chess.square_rank(move.to_square) not in advanced_ranks:
         return None
     promotion_square = chess.square(chess.square_file(move.to_square), 7 if mover.color else 0)
     return f"Advances the passed {chess.square_name(move.to_square)[0]}-pawn toward promotion on {chess.square_name(promotion_square)}."
+
+
+def moved_pawn_defense(before, move, after):
+    """A pawn relocation can put an attacked pawn under an existing guard."""
+    pawn = before.piece_at(move.from_square)
+    if pawn.piece_type != chess.PAWN or before.is_capture(move) or guards(before, pawn.color, move.from_square):
+        return None
+    old_attackers = guards(before, not pawn.color, move.from_square)
+    defenders = guards(after, pawn.color, move.to_square)
+    for origin in sorted(old_attackers):
+        capture = chess.Move(origin, move.to_square)
+        if capture not in after.legal_moves or not after.is_capture(capture):
+            continue
+        captured = after.copy()
+        captured.push(capture)
+        for defender in sorted(defenders):
+            recapture = chess.Move(defender, move.to_square)
+            if recapture in captured.legal_moves and captured.is_capture(recapture):
+                return f"Protects your pawn on {chess.square_name(move.to_square)} from the {short_piece(after, origin)} with the {short_piece(after, defender)}."
+    return None
+
+
+def escape_attack(before, move, after):
+    """Name an existing attack that a quiet piece relocation actually escapes."""
+    piece = before.piece_at(move.from_square)
+    if piece.piece_type == chess.KING or before.is_capture(move):
+        return None
+    enemy_turn = before.copy()
+    enemy_turn.turn = not piece.color
+    captures = [capture for capture in enemy_turn.legal_moves
+                if capture.to_square == move.from_square and enemy_turn.is_capture(capture)]
+    if not captures or any(capture.to_square == move.to_square and after.is_capture(capture) for capture in after.legal_moves):
+        return None
+    attacker = min(captures, key=lambda capture: before.piece_at(capture.from_square).piece_type).from_square
+    if piece.piece_type == chess.PAWN and before.piece_at(attacker).piece_type == chess.PAWN:
+        return None
+    return f"Moves your {chess.piece_name(piece.piece_type)} away from the attacking {short_piece(before, attacker)}."
 
 
 def king_flight(before, move):
@@ -257,7 +294,6 @@ def pawn_exchange_structure(before, move, reply_info):
     pawn = after.piece_at(reply.from_square)
     if pawn.piece_type != chess.PAWN:
         return None
-    reply_san = after.san(reply)
     after.push(reply)
     pawns = sorted(after.pieces(chess.PAWN, pawn.color) & chess.SquareSet(chess.BB_FILES[chess.square_file(reply.to_square)]))
     if len(pawns) < 2:
@@ -269,7 +305,7 @@ def pawn_exchange_structure(before, move, reply_info):
     side = 'White' if pawn.color else 'Black'
     squares = joined(chess.square_name(square) for square in pawns)
     return (f"Trades a {chess.piece_name(mover.piece_type)} for a {chess.piece_name(victim.piece_type)}"
-            f"{' with check' if before.gives_check(move) else ''}; after {reply_san}, "
+            f"{' with check' if before.gives_check(move) else ''}; "
             f"{side}'s doubled pawns on {squares} cannot defend each other.")
 
 
@@ -369,12 +405,19 @@ def concise_effect(before, move, reply_info=None):
         if mover.piece_type == after.piece_at(reply.from_square).piece_type and recaptures:
             return f"Offers a {name} exchange on {destination}; {after.san(reply)} can be answered with {recaptured.san(recaptures[0])}."
         return f"{after.san(reply)} can capture this {name} on {destination}."
-    promotion = promotion_purpose(before, move) if not after.is_check() else None
+    forcing_pawn_attack = mover.piece_type == chess.PAWN and any(
+        after.piece_at(square) and after.piece_at(square).color != mover.color
+        and chess.KNIGHT <= after.piece_at(square).piece_type <= chess.QUEEN
+        for square in attacks(after, move.to_square))
+    promotion = promotion_purpose(before, move) if not after.is_check() and not forcing_pawn_attack else None
     if promotion:
         return promotion
     flight = king_flight(before, move) if not after.is_check() else None
     if flight:
         return flight['text']
+    pawn_defense = moved_pawn_defense(before, move, after) if not after.is_check() else None
+    if pawn_defense:
+        return pawn_defense
     if mover.piece_type == chess.PAWN and after.is_pinned(mover.color, move.to_square):
         pin = exposed_line(after, move.to_square)
         if pin and pin['target'] == after.king(mover.color):
@@ -409,6 +452,9 @@ def concise_effect(before, move, reply_info=None):
         return f"Attacks the {short_piece(after, target)}{', with check' if after.is_check() else ''}."
     if after.is_check():
         return f"Checks the king on {chess.square_name(after.king(after.turn))}."
+    escape = escape_attack(before, move, after)
+    if escape:
+        return escape
     for change in defense_changes(before, after, mover.color):
         if change['gained'] and change['attackers']:
             return f"Adds a defender to the attacked {short_piece(after, change['square'])}."
