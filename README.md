@@ -1,3 +1,6 @@
+<a href="https://supode.co/apps/chesstutor">
+  <img align="right" src="./listed.svg" alt="Listed on Supode" height="42" />
+</a>
 # ChessTutor
 
 **Chess analysis that explains the move, the consequence, and the better choice.**
